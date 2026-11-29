@@ -60,7 +60,6 @@ pub const MAX_SIMD_LANES: usize = 64;
 
 #[inline(always)]
 #[must_use]
-#[cfg_attr(not(debug_assertions), allow(unused_variables))]
 #[doc(hidden)]
 pub fn valid_lane_mask(valid_lanes: usize) -> u64 {
     if valid_lanes >= u64::BITS as usize {
@@ -71,7 +70,7 @@ pub fn valid_lane_mask(valid_lanes: usize) -> u64 {
 }
 
 #[inline(always)]
-#[cfg_attr(not(debug_assertions), allow(unused_variables))]
+#[cfg_attr(not(debug_assertions), expect(unused_variables))]
 #[doc(hidden)]
 pub fn debug_assert_mask_within_valid_lanes<T, K>(valid_lanes: usize, mask: K::Mask)
 where

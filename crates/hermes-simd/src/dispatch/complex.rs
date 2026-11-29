@@ -85,6 +85,53 @@ where
     }
 }
 
+/// Pair loop for the scalar backend, compiled inside an x86 FMA
+/// target-feature frame so [`Scalar::scalar_fmadd`] lowers to a hardware
+/// `vfmadd` instead of a libm `fma` call (the baseline x86-64 target has no
+/// FMA feature, so `mul_add` becomes a library call there). Hardware FMA and
+/// libm `fma` are both the exactly-rounded operation, and the loop applies
+/// [`mul_pair`] in the same per-pair shape as the baseline scalar path, so
+/// results are bit-identical to it for every element type.
+///
+/// # Safety
+///
+/// The host processor must support FMA3; the caller discharges this with the
+/// cached [`crate::cpu::has_fma3`] probe.
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[target_feature(enable = "fma")]
+unsafe fn mul_assign_scalar_fma<T, const CONJ_B: bool>(a: &mut [T], b: &[T])
+where
+    T: Scalar,
+{
+    // `chunks_exact` fixes each window's length at compile time, so the
+    // per-lane indexing inside a window carries no bounds checks.
+    let mut a_chunks = a.chunks_exact_mut(8);
+    let mut b_chunks = b.chunks_exact(8);
+    for (ac, bc) in (&mut a_chunks).zip(&mut b_chunks) {
+        let (re0, im0) = mul_pair::<T, CONJ_B>(ac[0], ac[1], bc[0], bc[1]);
+        ac[0] = re0;
+        ac[1] = im0;
+        let (re1, im1) = mul_pair::<T, CONJ_B>(ac[2], ac[3], bc[2], bc[3]);
+        ac[2] = re1;
+        ac[3] = im1;
+        let (re2, im2) = mul_pair::<T, CONJ_B>(ac[4], ac[5], bc[4], bc[5]);
+        ac[4] = re2;
+        ac[5] = im2;
+        let (re3, im3) = mul_pair::<T, CONJ_B>(ac[6], ac[7], bc[6], bc[7]);
+        ac[6] = re3;
+        ac[7] = im3;
+    }
+    // Lengths are even (validated by the caller), so the remainder is a
+    // whole number of pairs.
+    let a_rest = a_chunks.into_remainder();
+    let b_rest = b_chunks.remainder();
+    for (ac, bc) in a_rest.chunks_exact_mut(2).zip(b_rest.chunks_exact(2)) {
+        let (re, im) = mul_pair::<T, CONJ_B>(ac[0], ac[1], bc[0], bc[1]);
+        ac[0] = re;
+        ac[1] = im;
+    }
+}
+
 /// Multiplies interleaved complex values in-place using architecture `A`.
 ///
 /// `a` and `b` must have identical even lengths. The operation is value
@@ -111,7 +158,14 @@ where
 ///
 /// assert_eq!(lhs, [8.0, 6.0, 6.5, 14.5]);
 /// ```
-#[inline]
+// Forced inlining is load-bearing, not a hint: the `#[runtime_dispatch]`
+// frames (and any caller compiled with the architecture's target features)
+// can only inline this kernel — and with it the backend's
+// `#[target_feature]` primitives — when the body is placed inside their
+// feature frame. With a plain `#[inline]` the inliner declines on size, the
+// generated frame degenerates to a tail call, and every vector primitive
+// stays an out-of-line call to a gated stub (~10-20x slower; measured).
+#[inline(always)]
 pub fn interleaved_complex_mul_assign<T, A, const CONJ_B: bool>(
     a: &mut [T],
     b: &[T],
@@ -122,6 +176,24 @@ where
 {
     if a.len() != b.len() || (a.len() & 1) != 0 {
         return Err(SimdError::LengthMismatch);
+    }
+
+    if A::REGISTER_WIDTH_BITS == 0 {
+        // Scalar backend. On x86 hosts with FMA3, run the pair loop inside
+        // an FMA target-feature frame: the baseline target lowers
+        // `scalar_fmadd` to a libm `fma` call per product, which dominates
+        // this kernel's cost at every size. The gated loop is bit-identical
+        // (see `mul_assign_scalar_fma`).
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+        {
+            if crate::cpu::has_fma3() {
+                // SAFETY: the cached probe just verified host FMA3 support,
+                // which is the gated kernel's only requirement; lengths were
+                // validated above.
+                unsafe { mul_assign_scalar_fma::<T, CONJ_B>(a, b) };
+                return Ok(());
+            }
+        }
     }
 
     if A::REGISTER_WIDTH_BITS == 0 && a.len() >= 32_768 {
@@ -237,7 +309,7 @@ where
 ///
 /// assert_eq!(product_sum, (-18.0, 68.0));
 /// ```
-#[inline]
+#[inline(always)]
 pub fn interleaved_complex_dot<T, A, const CONJ_B: bool>(
     a: &[T],
     b: &[T],
@@ -250,6 +322,41 @@ where
         return Err(SimdError::LengthMismatch);
     }
 
+    if A::REGISTER_WIDTH_BITS == 0 {
+        // Scalar backend: run the body inside an x86 FMA target-feature
+        // frame when the host has FMA3, for the same reason as
+        // `interleaved_complex_mul_assign` — the baseline target lowers
+        // every `scalar_fmadd` in the reduction to a libm `fma` call.
+        // The framed body is the identical reduction (same accumulation
+        // order, same per-pair products; hardware FMA and libm `fma` are
+        // both exactly rounded), so results are bit-identical.
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+        {
+            if crate::cpu::has_fma3() {
+                // SAFETY: the cached probe just verified host FMA3 support,
+                // which is the framed body's only added requirement;
+                // lengths were validated above.
+                return Ok(unsafe { dot_scalar_fma::<T, A, CONJ_B>(a, b) });
+            }
+        }
+    }
+
+    Ok(interleaved_complex_dot_impl::<T, A, CONJ_B>(a, b))
+}
+
+/// Body of [`interleaved_complex_dot`] after length validation, split out
+/// so the scalar backend can execute the identical code inside an FMA
+/// target-feature frame (see [`dot_scalar_fma`]). Forced inlining is
+/// load-bearing for the same reason as on
+/// [`interleaved_complex_mul_assign`]: it places the body inside the
+/// `#[runtime_dispatch]` target-feature frames, where the backend's
+/// `#[target_feature]` primitives become inlinable.
+#[inline(always)]
+fn interleaved_complex_dot_impl<T, A, const CONJ_B: bool>(a: &[T], b: &[T]) -> (T, T)
+where
+    T: Scalar,
+    A: SimdArch + SimdArith<T> + SimdLoadStore<T> + SimdPermute<T>,
+{
     let lanes = A::LANE_COUNT;
     let mut offset = 0usize;
     let mut re = T::ZERO;
@@ -310,7 +417,25 @@ where
         lane += 2;
     }
 
-    Ok((re, im))
+    (re, im)
+}
+
+/// Executes [`interleaved_complex_dot_impl`] inside an x86 FMA
+/// target-feature frame so its `scalar_fmadd` products lower to hardware
+/// `vfmadd` instead of libm `fma` calls.
+///
+/// # Safety
+///
+/// The host processor must support FMA3; the caller discharges this with
+/// the cached [`crate::cpu::has_fma3`] probe.
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[target_feature(enable = "fma")]
+unsafe fn dot_scalar_fma<T, A, const CONJ_B: bool>(a: &[T], b: &[T]) -> (T, T)
+where
+    T: Scalar,
+    A: SimdArch + SimdArith<T> + SimdLoadStore<T> + SimdPermute<T>,
+{
+    interleaved_complex_dot_impl::<T, A, CONJ_B>(a, b)
 }
 
 /// Computes a real-by-complex dot product using architecture `A`.
@@ -342,7 +467,11 @@ where
 ///
 /// assert_eq!(sum, (1.0, 10.0));
 /// ```
-#[inline]
+// Forced inlining is load-bearing for the same reason as on
+// `interleaved_complex_mul_assign`: the kernel body must land inside the
+// `#[runtime_dispatch]` target-feature frames for the backend primitives
+// to inline; with a plain `#[inline]` they stay out-of-line calls.
+#[inline(always)]
 pub fn real_interleaved_complex_dot<T, A>(real: &[T], weights: &[T]) -> Result<(T, T), SimdError>
 where
     T: Scalar,
@@ -378,7 +507,7 @@ fn validate_real_interleaved_complex_dot_lengths<T>(
 ///
 /// `A::is_runtime_supported()` must be true and `weights.len()` must equal
 /// `2 * real.len()`.
-#[inline]
+#[inline(always)]
 unsafe fn real_interleaved_complex_dot_kernel<T, A>(real: &[T], weights: &[T]) -> (T, T)
 where
     T: Scalar,

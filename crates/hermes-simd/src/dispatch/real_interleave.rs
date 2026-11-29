@@ -30,7 +30,12 @@ use super::SimdOps;
 /// real_mul_to_interleaved_complex::<f64, Scalar>(&input, &factors, &mut output).unwrap();
 /// assert_eq!(output, [0.5, 0.0, -8.0, 0.0, -6.0, 0.0]);
 /// ```
-#[inline]
+// Forced inlining is load-bearing for the same reason as on
+// `interleaved_complex_mul_assign` (see dispatch::complex): the body must
+// land inside the `#[runtime_dispatch]` target-feature frames for the
+// backend primitives to inline; with a plain `#[inline]` they stay
+// out-of-line calls.
+#[inline(always)]
 pub fn real_mul_to_interleaved_complex<T, A>(
     input: &[T],
     factors: &[T],
