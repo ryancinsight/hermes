@@ -11,6 +11,7 @@ missing evidence to the next checkpoint.
 ### Current baseline
 
 - [x] Confirm the 0.10.0 runtime cohort, 0.9.0 macro package and the two private members from the registry receipts and reviewed manifests.
+- [x] Reproduce the feature leak on published 0.10.0 with `cargo tree --offline -e features -i hermes-simd-core` in a fresh consumer with facade defaults disabled. Intrinsics still enables the core defaults, including `std` and `mnemosyne-memory`.
 - [x] Locate the three scaled CSR tests and runnable example on the [reviewed default branch](https://github.com/ryancinsight/hermes/tree/897303871b17a22c52560749b13dddffdaa65df0). Record the landed CSR integer overflow witnesses in [#321](https://github.com/ryancinsight/hermes/pull/321).
 
 ### 0.10.x patch sprints
@@ -25,7 +26,7 @@ missing evidence to the next checkpoint.
 - [ ] **0.10.8** — Record Leto CSR, Apollo transform, Coeus CPU, CFDrs, Kwavers and Metis handoffs with resolved Hermes source and value assertions. Check installed behavior in addition to workspace builds.
 - [ ] **0.10.9** — Pass SemVer and package rehearsal for every public crate, macro expansion fixtures, examples and book checks, and the Atlas conformance check. Resolve blockers before beta.
 - [ ] **0.10.10+** — Add a checkbox per additional patch with its finding, crate, predecessor and acceptance evidence. A required compatibility break opens a new minor and triggers the same patch ladder and a downstream migration check.
-- [ ] **Macros 0.9.1+** — Qualify external expansion of `runtime_dispatch` and `SparseData`, including invalid input diagnostics and facade re-exports. Record the applicable 0.9.x patch or the 0.9.0 evidence revision before joining the joint beta.
+- [ ] **Macros 0.9.1+** — Qualify external expansion of `runtime_dispatch` and `SparseData`, including generated crate paths and invalid input diagnostics. Record the applicable 0.9.x patch or the 0.9.0 evidence revision before joining the joint beta.
 
 ### 1.0.0 qualification
 
