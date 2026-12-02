@@ -1,5 +1,8 @@
 # Checklist — active sprint
 
+[Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
+
+
 ## Stable release checklist
 
 Basis `3e382ba2524a`, representative manifest `hermes-simd 0.10.0`. Target 1.0.0. [Backlog item](backlog.md#hermes-stable-qualification).
