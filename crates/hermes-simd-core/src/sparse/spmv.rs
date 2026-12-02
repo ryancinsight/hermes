@@ -28,7 +28,9 @@ pub trait SparseSpMv<T> {
     ///
     /// # Panics
     /// Panics if the dimensions of `x` or `y` are incompatible with the matrix,
-    /// or if a raw storage representation is structurally invalid.
+    /// if a raw storage representation is structurally invalid, or, for CSR
+    /// storage and a primitive integer `T`, on integer overflow under overflow
+    /// checks at the sites named under `# Overflow`.
     fn spmv(&self, x: &[T], y: &mut [T]);
 }
 

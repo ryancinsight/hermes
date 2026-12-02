@@ -163,8 +163,10 @@ pub trait SimdOps: ScalarTrait + private::Sealed {
         -> Result<(), SimdError>;
     /// Computes sparse `SpMV` using CSR.
     ///
-    /// The integer overflow sites are those of [`SimdOps::spmv_scaled_csr`]
-    /// except the scaling.
+    /// # Panics
+    /// Panics if `x.len() < ncols` or `y.len() < nrows`, or, for a primitive
+    /// integer `Self`, on integer overflow under overflow checks at the sites
+    /// of [`SimdOps::spmv_scaled_csr`] other than the scaling.
     fn spmv_csr(data: ValidatedData<CsrData<'_, Self>>, x: &[Self], y: &mut [Self]);
     /// Computes fused scaled sparse `SpMV` using CSR: `y += alpha * A * x`.
     ///
