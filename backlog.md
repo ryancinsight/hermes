@@ -1,15 +1,76 @@
 # Backlog — hermes-simd
 
 <a id="hermes-stable-qualification"></a>
-## HERMES-STABLE-QUALIFICATION — hermes stable-release qualification [patch] — todo
-- priority: verification; milestone: M-fused-scaled-spmv; basis: `3e382ba2524a`.
-- Outcome: Qualify runtime-dispatched scaled CSR accumulation. Follow the [release scope](docs/adr/026-release-scope.md) and `M-fused-scaled-spmv`. Planning targets for `hermes-simd` are 0.10.1 if a dispatch repair is needed, then 1.0.0-beta.1 and the 1.0.0 freeze. Verification alone can advance the current version.
-- Acceptance and sequence: [stable-release checklist](checklist.md#stable-release-checklist).
+## HERMES-STABLE-QUALIFICATION — Qualify Hermes through v1.0.0 [patch] — todo
+- priority: verification; milestone: M-fused-scaled-spmv; basis: [Hermes main at review](https://github.com/ryancinsight/hermes/tree/897303871b17a22c52560749b13dddffdaa65df0).
+- Outcome: qualify the delivered [ADR 026 surface](docs/adr/026-release-scope.md) and its installed consumers. The [release checklist](checklist.md#stable-release-checklist) records execution evidence for each version.
+- Baseline: four runtime libraries are published at `0.10.0` from [#307](https://github.com/ryancinsight/hermes/pull/307), and `hermes-simd-macros` is published at `0.9.0`. Main still declares those versions. [#321](https://github.com/ryancinsight/hermes/pull/321) landed the CSR integer overflow contract and site-isolating witnesses. [#324](https://github.com/ryancinsight/hermes/pull/324) landed the complex dispatch/FMA work. Both are inputs to qualification. [CI at the reviewed source](https://github.com/ryancinsight/hermes/actions/runs/46820743144) passed. Sprint checks below require evidence for their own candidates.
+
+### Crate ownership and release order
+
+| Crate | Current version | Subsystem to qualify for v1.0.0 |
+| --- | --- | --- |
+| `hermes-simd-core` | 0.10.0 | Kernel traits and views, layout and tails, CSR and other sparse formats, integer behavior, COW/allocator and affinity contracts |
+| `hermes-simd-intrinsics` | 0.10.0 | Backend probes and fallback, unpacking, x86 and AArch64 dispatch, raw intrinsic preconditions |
+| `hermes-simd-types` | 0.10.0 | `PreferredArch`, register/mask aliases, lane counts and Eunomia scalar/re-export identity |
+| `hermes-simd` | 0.10.0 | Public dispatch, `SimdOps`, exact-lane entry, scaled CSR, feature forwarding and consumer compatibility |
+| `hermes-simd-macros` | 0.9.0 | `runtime_dispatch` and `SparseData` expansion, diagnostics and use from a fresh external crate |
+| `hermes-simd-examples` | 0.10.0 workspace | Private member. Exercise `scaled_spmv` and the other examples against the candidate facade. |
+| `hermes-simd-benches` | 0.10.0 workspace | Private member. Maintain regression controls, allocation counts and UTC/report ordering fixtures. |
+
+Core and macros are independent normal-dependency roots. Publish in dependency
+order: macros and core, intrinsics, types, facade. The private members inherit
+the workspace version and supply evidence at each applicable checkpoint.
+
+### Patch sprint ladder
+
+Read each row as a sprint in order. Publish a patch when the accepted diff
+requires a release. Evidence-only rows can close on the current version with
+the exact revision recorded. Before tagging, reconcile unused target numbers
+with the next available patch and keep the sprint results traceable. Split
+unfinished work into `0.10.10`, `0.10.11`, and later sprints as needed. A
+confirmed compatibility break goes into `0.11.0` with a consumer migration
+note and a fresh baseline. Carry remaining gates through `0.11.1` onward,
+through `.9+` as needed. Reapply that rule if another minor is justified.
+
+| Target | Crates and sprint outcome | Exit evidence |
+| --- | --- | --- |
+| **0.10.1** | Core, facade, examples. Re-establish the scaled CSR baseline and triage any dispatch or validation discrepancy. | Replay the four named milestone exits. Assert selected backend and scalar agreement on f32/f64, nonzero initial y, vector-width tails, interior empty rows, zero scale and validation before mutation. Reuse the landed CSR overflow witnesses. |
+| **0.10.2** | Core, facade. Close [SpMV doc residuals](#HERMES-SPMV-DOC-RESIDUALS), [scaled doctests](#HERMES-SPMV-SCALED-DOCTESTS) and [forward error](#HERMES-SPMV-ERROR-BOUND). Track [dot oracle PR #327](https://github.com/ryancinsight/hermes/pull/327) separately. | Scaled CSR uses a reduction-aware error bound against a widened or higher-precision reference, with cancellation and ragged rows. Both public doctests execute. The dense dot property has a reviewed error oracle of its own. |
+| **0.10.3** | Core, facade. Close [non-CSR integer overflow](#HERMES-SPMV-OTHER-FORMAT-OVERFLOW) and then the [sparse file split](#HERMES-SPLIT-OVERSIZE-SPARSE-FILES). | SELL-p, blocked COO and dense-with-mask each have exact controls and site-specific overflow witnesses with a mutant table. Compare test discovery and retain the three exact milestone test names. |
+| **0.10.4** | Intrinsics, types, facade. Resolve [i686 target scope](#HERMES-AVX512-UNPACK-X86-32) and [unpack probe coverage](#HERMES-AVX512-UNPACK-PROBE-COVERAGE). | Exercise Bf4/Bf8/INT4 values against scalar unpacking. Check each std/no-std feature predicate against the callee requirements, with unsupported paths exercising fallback. Compile i686 or record the supported-target decision and classify any removed contract. |
+| **0.10.5** | Core, intrinsics, types, facade. Close [minimal-feature lint](#HERMES-CLIPPY-NO-DEFAULT-FEATURES) and prove the feature graph from outside the workspace. | Intrinsics currently enables core defaults through its normal dependency. Inspect `cargo tree -e features` from a clean facade consumer with defaults disabled. Verify intended `std` and allocator combinations, including a genuinely minimal target build. Run the claimed Rust 1.95 MSRV separately from the 1.97.0 CI pin. |
+| **0.10.6** | Core, facade, benches. Reconcile provider sources and run the [Themis affinity follow-up](#HERMES-NUMA-BINDING-ON-THEMIS-2026-09-29). | One Eunomia identity across provider and consumers. Check Mnemosyne allocation/deallocation, alignment and fallback under both allocator configurations. Check Themis bind/restore/refusal on the declared platforms. Check UTC rendering with the selected Horae provider. Record the standalone lock and normalized package graph. |
+| **0.10.7** | Core, intrinsics, facade, benches. Close or prove superseded the [rescue queue](#HERMES-RESCUE-QUEUE) and [bench report oracles](#HERMES-BENCH-REPORT-TEST-ORACLES). | Account for every rescue hunk. At matching settings, compare sparse, complex and lane throughput plus warmed allocations against a fixed baseline. Record exercised ISA, input sizes, toolchain, repetitions and existing budgets. Verify report ordering with independent expected values. |
+| **0.10.8** | All runtime libraries and examples. Rehearse Atlas integration with exact candidate artifacts. | Leto uses validated borrowed CSR for f32/f64 on native and fallback paths. Apollo checks representative transform results and dispatch. Coeus checks CPU operations and scalar identity. CFDrs, Kwavers and Metis each build and run an affected declared consumer path. Record each consumer revision, features, resolved source/version and value witness. |
+| **0.10.9** | All members. Rehearse public compatibility and package installation. Close release-blocking findings and inventory remaining work. | Compare public APIs and features against published baselines, review direct and re-exported APIs, and verify all archives in dependency order from a standalone build. Check the release workflow's SemVer and package selection. Compile a clean external consumer and run the example, doctests and book checks. Run Atlas conformance and record disposition of unresolved release findings. |
+| **0.10.10+** | Affected members. Continue one independently verifiable change or qualification slice per patch. | Every added row identifies a finding, owning crate, predecessor and exact-revision exit. Rerun affected consumer and package checks before opening beta. |
+
+Run the macro track alongside the runtime track. **0.9.1** is the first
+macro patch if expansion, diagnostics or packaging needs a compatible fix.
+Use **0.9.2 onward** for discovered follow-ups, with **0.9.9+** available when
+needed. The macro baseline remains **0.9.0** while only evidence changes.
+Record its SemVer review, external expansion fixtures and required facade and
+intrinsics re-export behavior by the runtime 0.10.9 checkpoint. Move the
+macro package and internal requirements into the joint v1 cohort at beta.
+
+### v1.0.0 promotion
+
+| Target | Exit evidence |
+| --- | --- |
+| **1.0.0-beta.1** | Freeze ADR 026 API, features, scalar identity, MSRV and target support across all five libraries. Package the cohort with exact prerelease dependency selection for rehearsal, including macros. Run the milestone, fresh consumer and Atlas handoff checks against those archives. Resolve or file remaining compatible fixes. |
+| **1.0.0-beta.2+ / 1.0.0-rc.1** | Increment beta for compatible fixes that require a new candidate. At RC, repeat all required qualification checks on its exact source and artifacts. Record differential, property, performance, required CI and independent review evidence. Use native x86-64/AVX2 and AArch64/NEON for native claims, SDE for AVX-512 semantics, and ADR 026 for the scope of SVE and AMX claims. |
+| **1.0.0-rc.2+ / 1.0.0** | Requalify each replacement RC. Before the stable merge, inspect the standalone lock, selected cohort, package dry runs and SemVer outcome. After the authorized release, match all five tags and registry checksums to source, run a fresh registry consumer at 1.0.0 and record the Atlas pin and consumer acceptance evidence. |
+
+Keep [the changelog generator](#HERMES-CHANGELOG-GENERATOR) tied to the Atlas
+decision and publish complete release notes through the available release
+process. [Checklist folding](#HERMES-CHECKLIST-FOLD) can follow its existing
+evidence migration plan after these sprint checks have a durable home.
 
 ## Milestone ladder
 
-Scope and non-goals: [ADR 026](docs/adr/026-release-scope.md). Every open
-item below carries `milestone: M-fused-scaled-spmv`.
+The [release scope](docs/adr/026-release-scope.md) defines the milestone.
+The version ladder above schedules its qualification and the supporting crate work.
 
 <a id="M-fused-scaled-spmv"></a>
 ## M-fused-scaled-spmv — Accumulate a scaled sparse product in one pass
@@ -22,8 +83,7 @@ item below carries `milestone: M-fused-scaled-spmv`.
 - exit: accumulate a scaled f64 CSR product: `cargo nextest run -p hermes-simd --no-tests=fail -E 'binary_id(=hermes-simd::sparse_tests) & test(=test_spmv_scaled_csr_matches_scalar_reference_f64)'`.
 - exit: leave `y` unchanged at zero alpha: `cargo nextest run -p hermes-simd --no-tests=fail -E 'binary_id(=hermes-simd::sparse_tests) & test(=test_spmv_scaled_csr_zero_alpha_leaves_y_unchanged)'`.
 - exit: run a scaled SpMV example that asserts its own result: `cargo run -p hermes-simd-examples --example scaled_spmv`.
-- None of the three tests or the example exists at
-  `632269e6f45c0212b67ac6c1f3cbb6814fd207fb`.
+- Source status: all three tests and the example are present on the reviewed default branch. Rerun all four on each release candidate.
 - standing: no open `correctness` item; the conformance scan's installed-state
   assertions pass; the SemVer gate, the publish dry run, and the README,
   example and book builds pass.

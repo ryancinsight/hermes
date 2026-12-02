@@ -2,14 +2,37 @@
 
 ## Stable release checklist
 
-Basis `3e382ba2524a`, representative manifest `hermes-simd 0.10.0`. Target 1.0.0. [Backlog item](backlog.md#hermes-stable-qualification).
+Use the [crate and version ladder](backlog.md#hermes-stable-qualification) for
+work scope. Attach a commit SHA, package versions and a run or result to each
+completed box. For target-specific evidence, record the selected backend and
+whether it ran natively, under emulation, or was unavailable. Carry applicable
+missing evidence to the next checkpoint.
 
-- [ ] [patch] Run the precise f32 and f64 scaled SpMV tests named in the ladder. Compare y + alpha*A*x with a scalar reference, including zero alpha and empty rows, for each advertised dispatch path.
-- [ ] [patch] Derive the forward-error bound and document the validated index and overflow behavior in HERMES-SPMV-ERROR-BOUND and HERMES-SPMV-PANICS-DOC. Benchmark supported ISA paths against the scalar kernel.
-- [ ] [major] Execute the scaled_spmv example from the released facade and verify real Leto adoption. Track the Atlas CPU-LANE hardware obligations separately from the local milestone exits.
-- [ ] [patch] **0.10.1 if a dispatch repair is needed.** For scaled CSR accumulation, exercise an empty row between populated rows, zero scale and a nonzero initial destination. Compare every result with the scalar expression for each advertised dispatch path. [Source and baseline](gap_audit.md#incremental-release-baseline).
-- [ ] [major] **1.0.0-beta.1 scope.** Freeze the delivered operation set under ADR 026. Run the example with packaged libraries and check the tails of vector-width batches. Keep hardware claims within the ADR’s supported evidence scope.
-- [ ] [major] **1.0.0-beta.1 → 1.0.0-rc.1 → 1.0.0.** Freeze the supported surface at beta. The external SIMD consumer agrees with scalar CSR on both precisions and the four existing milestone exits pass. Repeat the applicable exits on the exact RC before stable promotion. Run the [release scope](docs/adr/026-release-scope.md) exits and attach reviewed, exact-revision evidence for this member’s [Atlas qualification criteria](https://github.com/ryancinsight/atlas/blob/17b0124a7548ad81e817284afc5cb115c1d1bc78/docs/parity/repositories.json).
+### Current baseline
+
+- [x] Confirm the 0.10.0 runtime cohort, 0.9.0 macro package and the two private members from the registry receipts and reviewed manifests.
+- [x] Locate the three scaled CSR tests and runnable example on the [reviewed default branch](https://github.com/ryancinsight/hermes/tree/897303871b17a22c52560749b13dddffdaa65df0). Record the landed CSR integer overflow witnesses in [#321](https://github.com/ryancinsight/hermes/pull/321).
+
+### 0.10.x patch sprints
+
+- [ ] **0.10.1** — Rerun [the three named tests and the example](backlog.md#M-fused-scaled-spmv) on the candidate. Record native and scalar dispatch evidence, f32/f64 values, tail coverage, empty rows and an untouched destination at zero scale.
+- [ ] **0.10.2** — Deliver the scaled CSR bound, inexact-input tests and two public doctests. Record the independent dense-dot oracle disposition from [#327](https://github.com/ryancinsight/hermes/pull/327).
+- [ ] **0.10.3** — Run per-format overflow controls and single-site mutants. Compare exact sparse test selectors before and after the module split.
+- [ ] **0.10.4** — Verify unpack probes and Bf4/Bf8/INT4 output, scalar fallback and the i686 support decision.
+- [ ] **0.10.5** — Run minimal-feature intrinsics Clippy and a fresh facade consumer. Inspect its feature graph for unexpected `std` or allocator activation. Run the MSRV and the pinned CI toolchain checks.
+- [ ] **0.10.6** — Record the Eunomia/Mnemosyne/Themis/Horae versions, sources and features. Check scalar identity, allocator contracts, affinity restore/refusal and UTC report behavior.
+- [ ] **0.10.7** — Account for the remaining rescue hunks, run independent report ordering and NaN fixtures, and attach the fixed-baseline throughput, allocation and machine-class evidence.
+- [ ] **0.10.8** — Record Leto CSR, Apollo transform, Coeus CPU, CFDrs, Kwavers and Metis handoffs with resolved Hermes source and value assertions. Check installed behavior in addition to workspace builds.
+- [ ] **0.10.9** — Pass SemVer and package rehearsal for every public crate, macro expansion fixtures, examples and book checks, and the Atlas conformance check. Resolve blockers before beta.
+- [ ] **0.10.10+** — Add a checkbox per additional patch with its finding, crate, predecessor and acceptance evidence. A required compatibility break opens a new minor and triggers the same patch ladder and a downstream migration check.
+- [ ] **Macros 0.9.1+** — Qualify external expansion of `runtime_dispatch` and `SparseData`, including invalid input diagnostics and facade re-exports. Record the applicable 0.9.x patch or the 0.9.0 evidence revision before joining the joint beta.
+
+### 1.0.0 qualification
+
+- [ ] **1.0.0-beta.1** — Freeze the reviewed scope and run a fresh consumer with the five packaged prereleases. Repeat the ADR 026 milestone and Atlas handoffs. Record the supported feature, target and MSRV matrix.
+- [ ] **1.0.0-beta.2+** — For each needed beta, identify the fixes and repeat affected package and consumer checks.
+- [ ] **1.0.0-rc.1 / rc.2+** — Repeat the full qualification on each exact RC. Attach required CI, safety applicability, package, differential, property, performance and independent review evidence to [Hermes's Atlas qualification entry](https://github.com/ryancinsight/atlas/blob/main/docs/parity/repositories.json).
+- [ ] **1.0.0** — Verify the stable package cohort and dry runs before release. Verify registry receipts and the installed 1.0.0 consumer after release. Record the final tag, crate checksums, consumer revisions and Atlas pin.
 
 ## HERMES-MACOS-NATIVE-20261013 [patch]
 
