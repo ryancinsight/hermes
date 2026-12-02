@@ -67,10 +67,10 @@ struct ScaledCsrShape {
     alphas: &'static [i64],
 }
 
-/// Row lengths that reach every loop of the kernel on every lane count: empty,
-/// single, sub-lane tail, one 16-lane block plus tail (17), one unrolled block
-/// plus a lane block plus tail (85), four unrolled blocks plus tail (259).
-const FIXTURE_ROW_LENGTHS: [usize; 6] = [0, 1, 5, 17, 85, 259];
+/// The empty row sits between populated rows. At 16 lanes, 17 reaches one
+/// block plus a tail, 85 reaches an unrolled group plus a block and a tail,
+/// and 259 reaches four unrolled groups plus a tail.
+const FIXTURE_ROW_LENGTHS: [usize; 6] = [1, 5, 0, 17, 85, 259];
 const FIXTURE_INITIAL_Y: [i64; 6] = [10, -20, 30, -40, 50, -60];
 
 /// Every entry meets `x[c] = c % 4 + 1`, so every product is nonzero. Partial
@@ -228,7 +228,9 @@ impl<'a, T: SimdScalar> ScaledCsrFixture<'a, T> {
 fn check_scaled_csr_matches_scalar_reference<T: SimdOps>(
     exact_limit: i64,
     shapes: &[&ScaledCsrShape],
-) {
+) where
+    Scalar: SimdKernel<T> + SimdStorage<T>,
+{
     for shape in shapes {
         let integers = shape.integers();
         assert!(
@@ -237,16 +239,23 @@ fn check_scaled_csr_matches_scalar_reference<T: SimdOps>(
         );
         let fixture = ScaledCsrFixture::<T>::new(&integers);
         for &alpha in integers.alphas {
-            let want: Vec<T> = integers
+            let mut want: Vec<T> = integers
                 .y
                 .iter()
                 .zip(&integers.dots)
                 .map(|(&y, &dot)| exact_element::<T>(y + alpha * dot))
                 .collect();
             let mut y = fixture.y_initial.clone();
+            // Entries beyond the logical row count belong to the caller.
+            want.push(T::ONE);
+            y.push(T::ONE);
+            let mut portable = y.clone();
             let alpha = exact_element::<T>(alpha);
             spmv_scaled_csr::<T>(fixture.data(), alpha, &fixture.x, &mut y);
-            assert_eq!(y, want, "fused scaled CSR SpMV must match the reference");
+            SparseView::<T, Validated<Csr>, Scalar>::from_validated_csr(fixture.data())
+                .spmv_scaled(alpha, &fixture.x, &mut portable);
+            assert_eq!(y, want, "dispatched CSR SpMV must match the reference");
+            assert_eq!(portable, want, "portable CSR SpMV must match the reference");
         }
 
         let mut unscaled = fixture.y_initial.clone();
@@ -408,12 +417,21 @@ fn test_spmv_scaled_csr_rejects_short_x() {
 }
 
 #[test]
-#[should_panic(expected = "y too short for CSR nrows (got 5, expected >= 6)")]
 fn test_spmv_scaled_csr_rejects_short_y() {
     let integers = WIDE_SHAPE.integers();
     let fixture = ScaledCsrFixture::<f32>::new(&integers);
     let mut y = fixture.y_initial[..5].to_vec();
-    spmv_scaled_csr::<f32>(fixture.data(), 2.0, &fixture.x, &mut y);
+    for alpha in [0.0, 2.0] {
+        let error = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            spmv_scaled_csr::<f32>(fixture.data(), alpha, &fixture.x, &mut y);
+        }))
+        .expect_err("short destination must panic before any row is processed");
+        assert_eq!(
+            error.downcast_ref::<String>().map(String::as_str),
+            Some("y too short for CSR nrows (got 5, expected >= 6)")
+        );
+        assert_eq!(y, fixture.y_initial[..5]);
+    }
 }
 
 #[test]

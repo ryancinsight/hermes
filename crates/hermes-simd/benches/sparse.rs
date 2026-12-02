@@ -1,7 +1,7 @@
 //! Criterion benchmarks for sparse SIMD operations.
 //!
 //! Groups:
-//! - `spmv_csr_f32`: CSR `SpMV` at varying matrix densities.
+//! - `spmv_csr_f32`: unscaled and scaled CSR `SpMV` at varying matrix densities.
 //! - `spmv_csr_gather_bound_f32`: CSR `SpMV` with a 64 MiB indirect operand.
 //!
 //! A 512×512 sparse matrix is constructed in-memory at 1%, 5%, and 10% fill
@@ -15,7 +15,7 @@ use std::time::Duration;
 use criterion::{
     black_box, criterion_group, criterion_main, BenchmarkId, Criterion, SamplingMode, Throughput,
 };
-use hermes_simd::{spmv_csr, CsrData, ValidatedData};
+use hermes_simd::{spmv_csr, spmv_scaled_csr, CsrData, ValidatedData};
 
 /// Construct a random-ish CSR sparse matrix of shape `(nrows, ncols)` at `density` fill.
 /// Uses a deterministic pseudo-random pattern (modular arithmetic, no external RNG dep).
@@ -120,6 +120,18 @@ fn bench_spmv_csr_f32(c: &mut Criterion) {
                 // Reset output each iteration to get consistent results.
                 y.fill(0.0);
                 spmv_csr::<f32>(black_box(data.clone()), black_box(&x), black_box(&mut y));
+            });
+        });
+        group.bench_with_input(BenchmarkId::new("scaled", label), &label, |bench, _| {
+            bench.iter(|| {
+                y.fill(0.0);
+                spmv_scaled_csr(
+                    black_box(data.clone()),
+                    black_box(2.0),
+                    black_box(&x),
+                    black_box(&mut y),
+                );
+                black_box(y.as_slice());
             });
         });
     }

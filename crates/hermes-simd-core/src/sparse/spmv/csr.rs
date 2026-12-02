@@ -11,7 +11,7 @@ where
     T: Scalar,
     Arch: SimdArch + SimdLoadStore<T> + SimdArith<T> + SimdGather<T> + SimdReduce<T>,
 {
-    #[inline]
+    #[inline(always)]
     fn spmv(&self, x: &[T], y: &mut [T]) {
         self.accumulate_rows(x, y, |dot| dot);
     }
@@ -22,7 +22,7 @@ where
     T: Scalar,
     Arch: SimdArch + SimdLoadStore<T> + SimdArith<T> + SimdGather<T> + SimdReduce<T>,
 {
-    #[inline]
+    #[inline(always)]
     fn spmv_scaled(&self, alpha: T, x: &[T], y: &mut [T]) {
         if alpha == T::ZERO {
             let data = self.data.storage();
@@ -40,99 +40,115 @@ where
 {
     /// Adds `contribution(row . x)` to `y[r]` for every non-empty row `r`; the
     /// closure is monomorphized into the one shared row loop.
-    #[inline]
+    #[inline(always)]
     fn accumulate_rows(&self, x: &[T], y: &mut [T], contribution: impl Fn(T) -> T) {
         let data = self.data.storage();
         validate_spmv_sizes(x.len(), y.len(), data.ncols, data.nrows, "CSR");
 
-        let lane_count = Arch::LANE_COUNT;
+        // Validation fixes the first offset at zero. Reuse each row end as
+        // the next row's start so the pass reads one new offset per row.
+        let mut start = 0;
+        for (output, &end) in y.iter_mut().zip(&data.row_ptr[1..]) {
+            let end = csr_index(end);
+            if start != end {
+                let values = &data.values[start..end];
+                let columns = &data.col_indices[start..end];
 
-        for r in 0..data.nrows {
-            let start = data.row_ptr[r] as usize;
-            let end = data.row_ptr[r + 1] as usize;
-            let row_nnz = end - start;
-
-            if row_nnz == 0 {
-                continue;
+                // SAFETY: the view establishes target support and validated CSR
+                // bounds. The size check puts each referenced column inside x.
+                let dot = unsafe { row_dot::<T, Arch>(values, columns, x) };
+                *output += contribution(dot);
             }
-
-            let vals = &data.values[start..end];
-            let cols = &data.col_indices[start..end];
-            let simd_len = (row_nnz / lane_count) * lane_count;
-
-            // Accumulate in vector registers first to avoid horizontal
-            // reductions in the inner loop.
-            // SAFETY: each lane block is inside `vals` and `cols`.
-            // `Validated<Csr>` proves every gathered column is below `ncols`,
-            // and the entry assertion proves `x.len() >= ncols`.
-            let acc_vec = unsafe {
-                let mut acc_vec0 = Arch::zero();
-                let mut acc_vec1 = Arch::zero();
-                let mut acc_vec2 = Arch::zero();
-                let mut acc_vec3 = Arch::zero();
-
-                let unroll_len = (row_nnz / (lane_count * 4)) * (lane_count * 4);
-                let mut j = 0usize;
-                while j < unroll_len {
-                    let idx0 = build_index_vector::<T, Arch>(&cols[j..j + lane_count]);
-                    acc_vec0 = Arch::fmadd(
-                        Arch::gather(x.as_ptr(), idx0),
-                        Arch::load_unaligned(vals[j..].as_ptr()),
-                        acc_vec0,
-                    );
-
-                    let idx1 =
-                        build_index_vector::<T, Arch>(&cols[j + lane_count..j + lane_count * 2]);
-                    acc_vec1 = Arch::fmadd(
-                        Arch::gather(x.as_ptr(), idx1),
-                        Arch::load_unaligned(vals[j + lane_count..].as_ptr()),
-                        acc_vec1,
-                    );
-
-                    let idx2 = build_index_vector::<T, Arch>(
-                        &cols[j + lane_count * 2..j + lane_count * 3],
-                    );
-                    acc_vec2 = Arch::fmadd(
-                        Arch::gather(x.as_ptr(), idx2),
-                        Arch::load_unaligned(vals[j + lane_count * 2..].as_ptr()),
-                        acc_vec2,
-                    );
-
-                    let idx3 = build_index_vector::<T, Arch>(
-                        &cols[j + lane_count * 3..j + lane_count * 4],
-                    );
-                    acc_vec3 = Arch::fmadd(
-                        Arch::gather(x.as_ptr(), idx3),
-                        Arch::load_unaligned(vals[j + lane_count * 3..].as_ptr()),
-                        acc_vec3,
-                    );
-                    j += lane_count * 4;
-                }
-
-                let mut acc_vec =
-                    Arch::add(Arch::add(acc_vec0, acc_vec1), Arch::add(acc_vec2, acc_vec3));
-                while j < simd_len {
-                    let idx = build_index_vector::<T, Arch>(&cols[j..j + lane_count]);
-                    acc_vec = Arch::fmadd(
-                        Arch::gather(x.as_ptr(), idx),
-                        Arch::load_unaligned(vals[j..].as_ptr()),
-                        acc_vec,
-                    );
-                    j += lane_count;
-                }
-                acc_vec
-            };
-
-            // SAFETY: the parent module's target-feature invariant applies.
-            let mut acc = unsafe { Arch::sum_reduce(acc_vec) };
-            let mut j = simd_len;
-            while j < row_nnz {
-                // SAFETY: validated columns and the entry size assertion prove
-                // this index is in bounds.
-                acc += vals[j] * unsafe { *x.get_unchecked(cols[j] as usize) };
-                j += 1;
-            }
-            y[r] += contribution(acc);
+            start = end;
         }
+    }
+}
+
+#[inline(always)]
+fn csr_index(index: i32) -> usize {
+    usize::try_from(index.cast_unsigned()).expect("invariant: validated CSR indices fit usize")
+}
+
+/// # Safety
+/// The architecture must be executable, and columns must be valid indices
+/// into `x` with one column per stored value.
+#[inline(always)]
+unsafe fn row_dot<T, Arch>(values: &[T], columns: &[i32], x: &[T]) -> T
+where
+    T: Scalar,
+    Arch: SimdArch + SimdLoadStore<T> + SimdArith<T> + SimdGather<T> + SimdReduce<T>,
+{
+    let lanes = Arch::LANE_COUNT;
+    let x_ptr = x.as_ptr();
+    let mut value_groups = values.chunks_exact(lanes * 4);
+    let mut column_groups = columns.chunks_exact(lanes * 4);
+
+    // SAFETY: the caller establishes ISA support and gather bounds. Chunking
+    // gives the four complete blocks in each group, plus complete residual
+    // blocks and paired scalars at the end.
+    unsafe {
+        let mut acc0 = Arch::zero();
+        let mut acc1 = Arch::zero();
+        let mut acc2 = Arch::zero();
+        let mut acc3 = Arch::zero();
+        for (values, columns) in value_groups.by_ref().zip(column_groups.by_ref()) {
+            acc0 = accumulate_block::<T, Arch>(x_ptr, values, columns, acc0);
+            acc1 = accumulate_block::<T, Arch>(x_ptr, &values[lanes..], &columns[lanes..], acc1);
+            acc2 = accumulate_block::<T, Arch>(
+                x_ptr,
+                &values[lanes * 2..],
+                &columns[lanes * 2..],
+                acc2,
+            );
+            acc3 = accumulate_block::<T, Arch>(
+                x_ptr,
+                &values[lanes * 3..],
+                &columns[lanes * 3..],
+                acc3,
+            );
+        }
+
+        let mut vector = Arch::add(Arch::add(acc0, acc1), Arch::add(acc2, acc3));
+        let mut value_blocks = value_groups.remainder().chunks_exact(lanes);
+        let mut column_blocks = column_groups.remainder().chunks_exact(lanes);
+        for (values, columns) in value_blocks.by_ref().zip(column_blocks.by_ref()) {
+            vector = accumulate_block::<T, Arch>(x_ptr, values, columns, vector);
+        }
+
+        let mut dot = Arch::sum_reduce(vector);
+        for (&value, &column) in value_blocks
+            .remainder()
+            .iter()
+            .zip(column_blocks.remainder())
+        {
+            dot += value * *x.get_unchecked(csr_index(column));
+        }
+        dot
+    }
+}
+
+/// # Safety
+/// The backend must be executable, both slices must supply a complete lane
+/// block, and the column indices in that block must be valid offsets from x.
+#[inline(always)]
+unsafe fn accumulate_block<T, Arch>(
+    x: *const T,
+    values: &[T],
+    columns: &[i32],
+    accumulator: Arch::Vector,
+) -> Arch::Vector
+where
+    T: Scalar,
+    Arch: SimdLoadStore<T> + SimdArith<T> + SimdGather<T>,
+{
+    // SAFETY: the caller provides a whole block and valid gather offsets on
+    // this ISA. The backend accepts an unaligned load from the values slice.
+    unsafe {
+        let indices = build_index_vector::<T, Arch>(columns);
+        Arch::fmadd(
+            Arch::gather(x, indices),
+            Arch::load_unaligned(values.as_ptr()),
+            accumulator,
+        )
     }
 }
