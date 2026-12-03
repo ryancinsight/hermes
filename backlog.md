@@ -1,5 +1,8 @@
 # Backlog — hermes-simd
 
+[Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
+
+
 <a id="hermes-stable-qualification"></a>
 ## HERMES-STABLE-QUALIFICATION — hermes stable-release qualification [patch] — todo
 - priority: verification; milestone: M-fused-scaled-spmv; basis: `3e382ba2524a`.
