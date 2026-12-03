@@ -127,19 +127,57 @@ impl AdaptiveDispatcher {
     }
 }
 
-#[cfg(all(target_arch = "x86_64", feature = "std"))]
+#[cfg(all(feature = "std", any(target_arch = "x86_64", test)))]
 fn emit_numa_downgrade(numa_node: u32) {
-    tracing::warn!(
+    use tracing_core::{
+        callsite::DefaultCallsite, dispatcher, field::Value, metadata::Kind, Event, Level,
+        LevelFilter, Metadata,
+    };
+
+    const FIELD_NAMES: [&str; 5] = [
+        "message",
+        "numa_node",
+        "from_backend",
+        "to_backend",
+        "reason",
+    ];
+    static CALLSITE: DefaultCallsite = DefaultCallsite::new(&METADATA);
+    static METADATA: Metadata<'static> = tracing_core::metadata! {
+        name: concat!("event ", file!(), ":", line!()),
         target: "hermes_simd::dispatcher",
-        numa_node,
-        from_backend = "amx",
-        to_backend = "avx512",
-        reason = "remote_input_memory",
-        "AMX dispatch downgraded because input memory is remote to the current NUMA node"
-    );
+        level: Level::WARN,
+        fields: &FIELD_NAMES,
+        callsite: &CALLSITE,
+        kind: Kind::EVENT,
+    };
+
+    if Level::WARN > LevelFilter::current() {
+        return;
+    }
+    let interest = CALLSITE.interest();
+    if interest.is_never() {
+        return;
+    }
+    dispatcher::get_default(|subscriber| {
+        if interest.is_always() || subscriber.enabled(&METADATA) {
+            // The values follow FIELD_NAMES. Keep the message as fmt::Arguments
+            // so subscribers receive the same display field as tracing::warn!.
+            let values: [Option<&dyn Value>; FIELD_NAMES.len()] = [
+                Some(&format_args!(
+                    "AMX dispatch downgraded because input memory is remote to the current NUMA node"
+                )),
+                Some(&numa_node),
+                Some(&"amx"),
+                Some(&"avx512"),
+                Some(&"remote_input_memory"),
+            ];
+            let fields = METADATA.fields().value_set_all(&values);
+            subscriber.event(&Event::new(&METADATA, &fields));
+        }
+    });
 }
 
-#[cfg(all(test, target_arch = "x86_64", feature = "std"))]
+#[cfg(all(test, feature = "std"))]
 mod tests {
     use std::io::{self, Write};
     use std::sync::{Arc, Mutex};
@@ -184,7 +222,9 @@ mod tests {
             .with_writer(buffer.clone())
             .finish();
 
-        tracing::subscriber::with_default(subscriber, || emit_numa_downgrade(7));
+        tracing_core::dispatcher::with_default(&tracing_core::Dispatch::new(subscriber), || {
+            emit_numa_downgrade(7);
+        });
 
         let output = buffer
             .0
@@ -192,9 +232,30 @@ mod tests {
             .expect("event buffer remains available")
             .clone();
         let output = String::from_utf8(output).expect("subscriber output is UTF-8");
+        assert!(output.contains("WARN hermes_simd::dispatcher"));
         assert!(output.contains("AMX dispatch downgraded"));
         assert!(output.contains("numa_node=7"));
         assert!(output.contains("from_backend=\"amx\""));
         assert!(output.contains("to_backend=\"avx512\""));
+        assert!(output.contains("reason=\"remote_input_memory\""));
+    }
+
+    #[test]
+    fn numa_downgrade_respects_subscriber_filter() {
+        let buffer = Buffer::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing_core::Level::ERROR)
+            .with_writer(buffer.clone())
+            .finish();
+
+        tracing_core::dispatcher::with_default(&tracing_core::Dispatch::new(subscriber), || {
+            emit_numa_downgrade(7);
+        });
+
+        assert!(buffer
+            .0
+            .lock()
+            .expect("event buffer remains available")
+            .is_empty());
     }
 }
