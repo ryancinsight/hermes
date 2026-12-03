@@ -1,5 +1,8 @@
 # Checklist — active sprint
 
+[Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
+
+
 ## Stable release checklist
 
 Use the [crate and version ladder](backlog.md#hermes-stable-qualification) for

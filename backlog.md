@@ -1,5 +1,8 @@
 # Backlog — hermes-simd
 
+[Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
+
+
 <a id="hermes-stable-qualification"></a>
 ## HERMES-STABLE-QUALIFICATION — Qualify Hermes through v1.0.0 [patch] — todo
 - priority: verification; milestone: M-fused-scaled-spmv; basis: [Hermes main at review](https://github.com/ryancinsight/hermes/tree/897303871b17a22c52560749b13dddffdaa65df0).

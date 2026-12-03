@@ -271,8 +271,8 @@ pub fn spmv_csr<T: SimdOps>(data: ValidatedData<CsrData<'_, T>>, x: &[T], y: &mu
 ///
 /// One row pass scales the row dot product by `alpha` before the single
 /// `y[r]` write, instead of replaying the row for a separate `axpy`. The
-/// zero-`alpha`, special-value and overflow contract is that of
-/// [`SparseScaledSpMv`](crate::SparseScaledSpMv).
+/// zero-`alpha`, special-value, floating-point error and overflow contracts
+/// are documented on [`SparseScaledSpMv::spmv_scaled`](crate::SparseScaledSpMv::spmv_scaled).
 ///
 /// # Panics
 /// Panics if `x.len() < ncols` or `y.len() < nrows` (also for a zero `alpha`),
@@ -280,6 +280,18 @@ pub fn spmv_csr<T: SimdOps>(data: ValidatedData<CsrData<'_, T>>, x: &[T], y: &mu
 /// in the accumulator combine, the horizontal reduction, the scalar tail, the
 /// scaling or the `y` update. The lane multiply-add wraps (see `# Overflow` of
 /// [`SparseScaledSpMv::spmv_scaled`](crate::SparseScaledSpMv::spmv_scaled)).
+///
+/// # Examples
+///
+/// ```
+/// use hermes_simd::{spmv_scaled_csr, CsrData, ValidatedData};
+///
+/// let csr = CsrData::new(&[2.0f32][..], &[0][..], &[0, 1, 1][..], 2, 1);
+/// let data = ValidatedData::new(csr).expect("invariant: the fixture is valid CSR");
+/// let mut y = [4.0, 5.0];
+/// spmv_scaled_csr(data, 0.5, &[3.0], &mut y);
+/// assert_eq!(y, [7.0, 5.0]);
+/// ```
 #[inline(always)]
 pub fn spmv_scaled_csr<T: SimdOps>(
     data: ValidatedData<CsrData<'_, T>>,
