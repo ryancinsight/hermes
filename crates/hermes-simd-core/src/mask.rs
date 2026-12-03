@@ -13,13 +13,15 @@
 //! `BitMask<N>` eliminates this by:
 //!
 //! - AVX-512: direct `transmute` from `__mmask16` / `__mmask8` (both `u16`/`u8` ⊆ `u64`).
-//! - Scalar: `from_bools` is a single bitwise-OR loop; `leading_k` is a const expression.
+//! - Scalar: `from_bools` packs predicate bytes in groups of eight; `leading_k` is const.
 //! - AVX2 / NEON: `mask_from_bitmask` on `SimdKernel` expands `BitMask<N>` to the native
 //!   float blend mask (`__m256` / `uint32x4_t`) once at the entry point.
 //!
 //! All `BitMask` methods are either `const` or trivially inlineable.
 
-use alloc::{boxed::Box, vec};
+use alloc::boxed::Box;
+#[cfg(test)]
+use alloc::vec;
 
 /// Bit-packed predicate mask for exactly `N` SIMD lanes.
 ///
@@ -90,12 +92,7 @@ impl<const N: usize> BitMask<N> {
             N,
             "BitMask::from_bools: slice length must equal N"
         );
-        let mut m = 0u64;
-        // Single pass, no branching beyond the loop iterator.
-        for (i, &b) in bits.iter().enumerate().take(N) {
-            m |= u64::from(b) << i;
-        }
-        Self(m)
+        Self(pack_bool_word(&bits[..bits.len().min(N)]))
     }
 
     /// Number of active (set) lanes.
@@ -334,12 +331,40 @@ impl<const N: usize> core::ops::Not for BitMask<N> {
     }
 }
 
+/// Number of mask bits stored per word.
+const WORD_BITS: usize = u64::BITS as usize;
+
+/// Pack up to one word, with the first boolean in the least significant bit.
+#[inline]
+fn pack_bool_word(bits: &[bool]) -> u64 {
+    debug_assert!(bits.len() <= WORD_BITS);
+
+    let (groups, tail) = bits.as_chunks::<8>();
+    let mut word = 0;
+    for (index, group) in groups.iter().enumerate() {
+        let bytes = u64::from_le_bytes(group.map(u8::from));
+        // Each byte has a single live bit. The multiplier has bits spaced
+        // seven apart, so bit 8*i contributes to bit 56+i in the high byte.
+        // The shifted terms never overlap and therefore cannot carry.
+        let packed = bytes.wrapping_mul(0x0102_0408_1020_4080) >> 56;
+        word |= packed << (index * 8);
+    }
+
+    let tail_start = groups.len() * 8;
+    for (index, &bit) in tail.iter().enumerate() {
+        word |= u64::from(bit) << (tail_start + index);
+    }
+    word
+}
+
+#[inline]
+fn packed_bool_words(bits: &[bool]) -> impl ExactSizeIterator<Item = u64> + '_ {
+    bits.chunks(WORD_BITS).map(pack_bool_word)
+}
+
 // ---------------------------------------------------------------------------
 // PackedMask — arbitrary-length bit-packed element mask
 // ---------------------------------------------------------------------------
-
-/// Number of mask bits stored per word.
-const WORD_BITS: usize = 64;
 
 /// Bit-packed predicate mask over an arbitrary number of elements.
 ///
@@ -382,14 +407,45 @@ impl PackedMask<Box<[u64]>> {
     /// ```
     #[must_use]
     pub fn from_bools(bits: &[bool]) -> Self {
-        let mut words = vec![0u64; bits.len().div_ceil(WORD_BITS)].into_boxed_slice();
-        for (i, &b) in bits.iter().enumerate() {
-            words[i / WORD_BITS] |= u64::from(b) << (i % WORD_BITS);
-        }
         Self {
-            words,
+            words: packed_bool_words(bits).collect(),
             len: bits.len(),
         }
+    }
+}
+
+impl<'a> PackedMask<&'a [u64]> {
+    /// Bit-pack `bits` into caller-provided storage and borrow the packed mask.
+    ///
+    /// The buffer must contain exactly `bits.len().div_ceil(64)` words. Each
+    /// word is overwritten, including padding in a partial final word.
+    ///
+    /// # Errors
+    /// Returns [`SimdError::LengthMismatch`](crate::SimdError::LengthMismatch)
+    /// if the word count differs. The buffer is untouched on error.
+    ///
+    /// # Examples
+    /// ```
+    /// use hermes_simd_core::mask::PackedMask;
+    ///
+    /// let mut words = [u64::MAX];
+    /// let mask = PackedMask::from_bools_into(&[false, true, false], &mut words).unwrap();
+    /// assert_eq!(mask.lane_bits(0, 3), 0b010);
+    /// assert_eq!(words, [0b010]);
+    /// ```
+    pub fn from_bools_into(bits: &[bool], words: &'a mut [u64]) -> Result<Self, crate::SimdError> {
+        let packed = packed_bool_words(bits);
+        if words.len() != packed.len() {
+            return Err(crate::SimdError::LengthMismatch);
+        }
+
+        for (slot, word) in words.iter_mut().zip(packed) {
+            *slot = word;
+        }
+        Ok(Self {
+            words,
+            len: bits.len(),
+        })
     }
 }
 
@@ -576,6 +632,49 @@ mod packed_mask_tests {
             assert_eq!(mask.bit(i), b, "bit {i}");
         }
         assert_eq!(mask.popcount(), bits.iter().filter(|&&b| b).count());
+    }
+
+    #[test]
+    fn pack_eight_lanes_preserves_every_bit_pattern() {
+        for pattern in 0..=u8::MAX {
+            let bits: [bool; 8] = core::array::from_fn(|i| pattern & (1 << i) != 0);
+            assert_eq!(BitMask::<8>::from_bools(&bits).0, u64::from(pattern));
+        }
+    }
+
+    #[test]
+    fn borrowed_packing_matches_independent_word_reference() {
+        let bits: Vec<bool> = (0..193).map(|i| (i * 11 + i / 7) % 17 < 7).collect();
+        for len in 0..=bits.len() {
+            let bits = &bits[..len];
+            let mut reference = vec![0u64; len.div_ceil(64)];
+            for (index, &active) in bits.iter().enumerate() {
+                if active {
+                    reference[index / 64] |= 1 << (index % 64);
+                }
+            }
+            let mut words = vec![u64::MAX; reference.len()];
+            let borrowed = PackedMask::from_bools_into(bits, &mut words).unwrap();
+            assert_eq!(borrowed, PackedMask::from_bools(bits).as_view());
+            assert_eq!(words, reference, "mask length {len}");
+        }
+    }
+
+    #[test]
+    fn borrowed_packing_rejects_the_wrong_word_count_without_writing() {
+        let mut short = [u64::MAX];
+        let mut long = [u64::MAX; 3];
+        let bits = [true; 65];
+        assert_eq!(
+            PackedMask::from_bools_into(&bits, &mut short),
+            Err(SimdError::LengthMismatch)
+        );
+        assert_eq!(
+            PackedMask::from_bools_into(&bits, &mut long),
+            Err(SimdError::LengthMismatch)
+        );
+        assert_eq!(short, [u64::MAX]);
+        assert_eq!(long, [u64::MAX; 3]);
     }
 
     #[test]
