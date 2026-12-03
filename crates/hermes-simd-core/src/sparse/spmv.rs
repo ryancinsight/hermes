@@ -23,14 +23,29 @@ pub trait SparseSpMv<T> {
     /// Perform matrix-vector multiplication: `y += A * x`.
     ///
     /// # Overflow
-    /// Integer overflow is per format. For CSR the sites are those of
-    /// [`SparseScaledSpMv::spmv_scaled`] except the scaling.
+    ///
+    /// The following sites for primitive `i8`, `i16`, and `i32` panic
+    /// under overflow checks and wrap otherwise:
+    ///
+    /// - CSR: the sites of [`SparseScaledSpMv::spmv_scaled`] except scaling.
+    /// - Blocked COO: scalar products and row sums, vector products, the
+    ///   pairwise combine in a double-width block, horizontal reduction, and
+    ///   accumulation into `y`.
+    /// - SELL-p: scalar products and row sums, vector accumulator combines,
+    ///   and full or partial slice accumulation into `y`.
+    /// - Dense-with-mask: scalar products and row sums (including a scalar
+    ///   tail), vector accumulator combines, full and masked-tail horizontal
+    ///   reductions, addition of the masked-tail sum, and accumulation into
+    ///   `y`.
+    ///
+    /// Integer lane multiply-adds in CSR, SELL-p and dense-with-mask wrap in
+    /// every profile, for both the product and its accumulation. The
+    /// `I8`, `I16` and `I32` newtypes wrap at every arithmetic site.
     ///
     /// # Panics
     /// Panics if the dimensions of `x` or `y` are incompatible with the matrix,
-    /// if a raw storage representation is structurally invalid, or, for CSR
-    /// storage and a primitive integer `T`, on integer overflow under overflow
-    /// checks at the sites named under `# Overflow`.
+    /// if a raw storage representation is structurally invalid, or under
+    /// overflow checks at the primitive-integer sites named under `# Overflow`.
     fn spmv(&self, x: &[T], y: &mut [T]);
 }
 
@@ -142,6 +157,11 @@ pub(crate) unsafe fn build_index_vector<T: Scalar, Arch: SimdStorage<T>>(
     // SAFETY: the size assertion and caller-provided slice length establish a
     // complete IndexVector byte range; unaligned access permits slice alignment.
     unsafe { core::ptr::read_unaligned(ptr) }
+}
+
+#[inline(always)]
+fn validated_index(index: i32) -> usize {
+    usize::try_from(index.cast_unsigned()).expect("invariant: validated sparse indices fit usize")
 }
 
 #[inline(never)]
