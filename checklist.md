@@ -38,6 +38,14 @@ missing evidence to the next checkpoint.
 - [ ] **1.0.0-rc.1 / rc.2+** — Repeat the full qualification on each exact RC. Attach required CI, safety applicability, package, differential, property, performance and independent review evidence to [Hermes's Atlas qualification entry](https://github.com/ryancinsight/atlas/blob/main/docs/parity/repositories.json).
 - [ ] **1.0.0** — Verify the stable package cohort and dry runs before release. Verify registry receipts and the installed 1.0.0 consumer after release. Record the final tag, crate checksums, consumer revisions and Atlas pin.
 
+## 0.10.4 packed unpack dispatch
+
+- [x] Share signed INT4 dispatch and scalar tails across public entry points, and widen NEON decoding to 16 packed bytes per iteration.
+- [x] Select x86-64 BF4, BF8 and F4 backends once per call using the full required ISA features. Cover source and destination boundaries, nibble order, and exact floating-point bits.
+- [x] Pass 547 local workspace tests, strict workspace Clippy and x86-64 Linux and Windows compile checks. Pass Linux x86-64 `no_std` library checks with baseline and AVX-512 features.
+- [x] Record paired Apple silicon timings. INT4 decode time fell 44.2% at 4 KiB and 44.1% at 64 KiB, with increases below 0.08 ns at 8 and 16 bytes.
+- [ ] Pass hosted x86-64 runtime checks and review the exact PR revision. [PR #334](https://github.com/ryancinsight/hermes/pull/334)
+
 ## HERMES-MACOS-NATIVE-20261013 [patch]
 
 - [x] Refresh the task branch from current upstream before native validation.

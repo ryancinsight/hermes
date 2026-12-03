@@ -195,8 +195,7 @@ fn exact_units(value: f64, shift: u32) -> i128 {
     }
 }
 
-#[test]
-fn test_spmv_scaled_csr_forward_error_is_within_documented_bound() {
+pub(super) fn check() {
     macro_rules! check_precision {
         ($element:ty, $precision:literal, $input_shift:literal, $widths:expr) => {
             let fixture = Fixture::<$element>::new($input_shift);
