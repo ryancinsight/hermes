@@ -112,7 +112,7 @@ jobs:
       - name: Tests (nextest, dev profile)
         run: cargo nextest run --workspace
       - name: Facade and intrinsics tests without default features
-        run: cargo nextest run --locked -p hermes-simd -p hermes-simd-intrinsics --no-default-features
+        run: cargo nextest run --locked -p hermes-simd -p hermes-simd-intrinsics --no-default-features --no-fail-fast
       - name: Doctests
         run: cargo test --doc --workspace
       - name: Examples build (rot gate)

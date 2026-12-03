@@ -904,7 +904,7 @@ fn test_vector_ops_scalar() {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[test]
 fn test_vector_ops_avx2() {
-    if std::is_x86_feature_detected!("avx2") {
+    if hermes_simd::TargetId::Avx2.is_supported() {
         test_f32_ops_for_arch!(Avx2, 8);
         test_f64_ops_for_arch!(Avx2, 4);
         test_numeric_ops_for_arch!(eunomia::Bf16, Avx2, 16);
@@ -917,7 +917,7 @@ fn test_vector_ops_avx2() {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[test]
 fn test_vector_ops_avx512() {
-    if std::is_x86_feature_detected!("avx512f") {
+    if hermes_simd::TargetId::Avx512.is_supported() {
         test_f32_ops_for_arch!(Avx512, 16);
         test_f64_ops_for_arch!(Avx512, 8);
         test_numeric_ops_for_arch!(eunomia::Bf16, Avx512, 32);
@@ -1903,7 +1903,7 @@ fn test_select_ops_scalar() {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[test]
 fn test_select_ops_avx2() {
-    if std::is_x86_feature_detected!("avx2") {
+    if hermes_simd::TargetId::Avx2.is_supported() {
         test_select_ops_for_arch!(f32, Avx2, 8);
         test_select_ops_for_arch!(f64, Avx2, 4);
         test_select_ops_for_arch!(eunomia::Bf16, Avx2, 16);
@@ -1916,7 +1916,7 @@ fn test_select_ops_avx2() {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[test]
 fn test_select_ops_avx512() {
-    if std::is_x86_feature_detected!("avx512f") {
+    if hermes_simd::TargetId::Avx512.is_supported() {
         test_select_ops_for_arch!(f32, Avx512, 16);
         test_select_ops_for_arch!(f64, Avx512, 8);
         test_select_ops_for_arch!(eunomia::Bf16, Avx512, 32);
@@ -1965,7 +1965,7 @@ fn test_insufficient_alignment_view_rejection() {
         use hermes_simd::{Avx2, Avx512};
         use hermes_simd_core::align::Unaligned;
 
-        if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+        if hermes_simd::TargetId::Avx2.is_supported() {
             // 2. Avx2 requires 32-byte alignment. Aligned<16> must be rejected.
             let view_avx2_bad = SimdView::<'_, F32, Avx2, Aligned<16>>::new(&buf.0);
             assert!(view_avx2_bad.is_none());
@@ -1987,7 +1987,7 @@ fn test_insufficient_alignment_view_rejection() {
             assert!(view_avx2_unaligned.slice_aligned::<32>(0..8).is_some());
         }
 
-        if std::is_x86_feature_detected!("avx512f") {
+        if hermes_simd::TargetId::Avx512.is_supported() {
             // 3. Avx512 requires 64-byte alignment. Aligned<32> must be rejected.
             let view_avx512_bad = SimdView::<'_, F32, Avx512, Aligned<32>>::new(&buf.0);
             assert!(view_avx512_bad.is_none());
