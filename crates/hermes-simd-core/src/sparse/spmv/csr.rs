@@ -1,6 +1,8 @@
 //! Compressed Sparse Row multiplication.
 
-use super::{build_index_vector, validate_spmv_sizes, SparseScaledSpMv, SparseSpMv};
+use super::{
+    build_index_vector, validate_spmv_sizes, validated_index, SparseScaledSpMv, SparseSpMv,
+};
 use crate::arch::SimdArch;
 use crate::kernel::{SimdArith, SimdGather, SimdLoadStore, SimdReduce};
 use crate::scalar::Scalar;
@@ -49,7 +51,7 @@ where
         // the next row's start so the pass reads one new offset per row.
         let mut start = 0;
         for (output, &end) in y.iter_mut().zip(&data.row_ptr[1..]) {
-            let end = csr_index(end);
+            let end = validated_index(end);
             if start != end {
                 let values = &data.values[start..end];
                 let columns = &data.col_indices[start..end];
@@ -62,11 +64,6 @@ where
             start = end;
         }
     }
-}
-
-#[inline(always)]
-fn csr_index(index: i32) -> usize {
-    usize::try_from(index.cast_unsigned()).expect("invariant: validated CSR indices fit usize")
 }
 
 /// # Safety
@@ -121,7 +118,7 @@ where
             .iter()
             .zip(column_blocks.remainder())
         {
-            dot += value * *x.get_unchecked(csr_index(column));
+            dot += value * *x.get_unchecked(validated_index(column));
         }
         dot
     }
