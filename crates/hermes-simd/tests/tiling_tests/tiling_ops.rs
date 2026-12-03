@@ -125,12 +125,15 @@ fn test_tiled_gemm() {
 
 #[test]
 fn test_native_bf16_capability_probe_matches_std_detector() {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", feature = "std"))]
     assert_eq!(
         has_avx512_bf16(),
         std::is_x86_feature_detected!("avx512bf16"),
         "native BF16 capability must use the Rust runtime detector"
     );
+
+    #[cfg(all(target_arch = "x86_64", not(feature = "std")))]
+    assert_eq!(has_avx512_bf16(), cfg!(target_feature = "avx512bf16"));
 
     #[cfg(not(target_arch = "x86_64"))]
     assert!(!has_avx512_bf16());

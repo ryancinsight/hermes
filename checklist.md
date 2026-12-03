@@ -723,6 +723,15 @@ Basis `3e382ba2524a`, representative manifest `hermes-simd 0.10.0`. Target 1.0.0
       2m04s compile, 3m19s all-target smoke, 3m18s scoped full timing, and
       9m00s total job time.
 
+## 0.10.7 benchmark report and dense test split
+
+- [x] Parse each report parameter once, share borrowed row and key data across reporting and regression, and copy only failure keys that outlive the input.
+- [x] Check numeric, text and absent parameter order, exact NaN sign fixtures, and duplicate row stability independently of the comparator implementation.
+- [x] Move the last three rescue dispatch tests. Preserve all 26 test leaf names and the dense test binary ID.
+- [x] Compare identical 16,384-row fixtures on Apple silicon in nine alternating baseline/candidate process pairs at `df17ae7be972` and the sprint candidate. Markdown, baseline JSON and regression output match byte-for-byte. Markdown rendering fell from 10.94 ms to 3.93 ms, and timed comparison fell from 5.78 ms to 4.18 ms.
+- [ ] Run hosted CI, then close the rescue and report-oracle items.
+- [ ] Record paired sparse, complex and lane throughput with warmed allocation evidence as required by the release ladder. This change measures reporting and regression only.
+
 ## HS-402 [patch] — Eunomia 0.6 lock convergence (Owner: Codex)
 
 - [x] Regenerate the provider lock through Cargo against merged Eunomia 0.6.
@@ -761,3 +770,12 @@ Basis `3e382ba2524a`, representative manifest `hermes-simd 0.10.0`. Target 1.0.0
   `cargo doc -p hermes-simd --no-deps --locked`. CI source policy is updated
   for the default providers and `cargo deny check` passes locally; the PR CI
   rerun remains the merge gate.
+
+## 0.10.5 minimal runtime features
+
+- [x] Disable inherited core defaults on the intrinsics dependency edge. Keep archive validation with the shared `alloc` and `bytecheck` dependency from [PR #335](https://github.com/ryancinsight/hermes/pull/335).
+- [x] Use shared Eunomia scalar FMA and square-root routines. Keep half-even rounding and test-only standard-library access with defaults disabled.
+- [x] Check the four facade configurations on Rust 1.95.0: minimal, `std` only, `mnemosyne-memory` only, and defaults. Pass strict minimal intrinsics Clippy on Apple silicon and x86-64 Linux. Pass all 487 native minimal facade and intrinsics tests.
+- [x] Compile the facade for `aarch64-unknown-none` with defaults disabled using nightly `build-std=core,alloc`. Add the bare-metal check to the pinned stable CI job.
+- [x] Compare an external facade consumer against main `1e1b7aee03a5e` with defaults disabled and identical Rust 1.97.0 release settings. An aligned vector allocation and SIMD sum give 3.5 in both builds. With the combined dependency lock, the graph falls from 47 to 29 packages including the fixture, and the stripped Apple-silicon executable falls from 419,584 to 319,040 bytes.
+- [ ] Verify the hosted checks and repeat the external consumer check on the packaged release cohort.

@@ -115,7 +115,7 @@ item below carries `milestone: M-fused-scaled-spmv`.
   path to scope, convert the sections and add the check.
 
 <a id="HERMES-RESCUE-QUEUE"></a>
-## HERMES-RESCUE-QUEUE — Port the rescue PR work or prove it superseded [patch] — todo
+## HERMES-RESCUE-QUEUE — Port the rescue PR work or prove it superseded [0.10.7] — in review
 - priority: correctness; milestone: M-fused-scaled-spmv; needs: none; scope: `crates/hermes-simd-core`, `crates/hermes-simd-intrinsics`, `crates/hermes-simd`, `crates/hermes-simd-benches`, `gap_audit.md`.
 - basis: 6cd3cade7549643eeeb1d9d08bdf105231d6b542; finding: non-gating N5 of the judge verdict on hermes#294, F1, F3 and F5 of the judge verdict on hermes#295; F2, F3 and F5 of the judge verdict on hermes#303.
 - Outcome: every hunk of `refs/pull/221/head`, taken as `git diff 513c3ea742c09a6a213231a63376c6da9c33ffc0 <head>`, is ported onto current main (verified, merged) or superseded: its fix-forward port onto main is empty, shown by the main commit and the `path:line` at it that holds each changed line's effect, plus `git show --remerge-diff` for a merge port. Any other drop needs explicit user instruction.
@@ -128,8 +128,8 @@ item below carries `milestone: M-fused-scaled-spmv`.
   - Accounted by hermes#312: `tests/vector_slice_tests.rs` with `vector_slice_tests/slice_memory_ops.rs` (ported: main's lines 6-370 of 6cd3cade move unchanged into the child module `slice_memory_ops`, declared by `#[path]` as `consumer_vectorize.rs` does; the `as usize` address casts at `:68`, `:82` are `.as_ptr().addr()`, the two `(i + 1) as f32` casts are `F32::from_count(i + 1).0` (`eunomia::F32`); test names gain the `slice_memory_ops::` prefix, otherwise identical by `cargo nextest list`; `j as i8` at `vector_slice_tests.rs:526` stays in the parent, unmoved).
   - Accounted by hermes#313: `tests/tiling_tests.rs` with `tiling_tests/tiling_ops.rs` (ported onto main's text, which dropped the `items_after_statements` expect and hoisted the test-local `Bf16`/`F32` import since the rescue base: main's lines 152-508 of d2768ca move into the child module `tiling_ops`, declared by `#[path]`; the child hoists `use eunomia::{Bf16, F32};` to its top; the fifteen count-valued `as f32` casts are `F32::from_count(..).0`, the two byte reinterpretations are `u8::try_from(..)` with an `invariant:` expect then `.cast_signed()`, and `i as i32` is `i32::try_from(i)` with an `invariant:` expect; test names gain the `tiling_ops::` prefix, otherwise identical by `cargo nextest list`).
   - Accounted by hermes#316: `tests/dense_tests.rs` with `dense_tests/dense_arithmetic.rs` (ported unchanged apart from casts: main's lines 9-386 of 34f00ce, identical to the rescue child, move into the child module `dense_arithmetic`, declared by `#[path]`; the child imports `eunomia::{F32, F64}`; the eight count-valued casts (`:37`, `:40`, `:150`, `:151`, `:171`-`:174` of 34f00ce) are `F32::from_count(..).0` and `F64::from_count(..).0`; test names gain the `dense_arithmetic::` prefix, otherwise identical by `cargo nextest list`).
-  - Open: `tests/dense_tests.rs` with `dense_tests/dense_dispatch.rs` (main's lines 388-700 of 34f00ce, no `as` cast on them); main has not edited `tests/dense_tests.rs` since the rescue base, so that split ports unchanged.
-- Next step: port the open file as the second slice, stacked on hermes#316; the item deletes in the PR that accounts for the last hunk.
+  - The final split from [hermes#221](https://github.com/ryancinsight/hermes/pull/221) moves the current three dispatch tests to `tests/dense_tests/dense_dispatch.rs`. Their bodies are preserved. Before and after discovery has the same 26 test leaf names and the same `hermes-simd::dense_tests` binary ID. The moved tests gain the `dense_dispatch::` prefix.
+- Next step: close the rescue item after the [0.10.7 hosted checks](checklist.md#0107-benchmark-report-and-dense-test-split) pass.
 
 <a id="HERMES-NUMA-BINDING-ON-THEMIS-2026-09-29"></a>
 ## HERMES-NUMA-BINDING-ON-THEMIS-2026-09-29 — Run the affinity guards on the Themis set binding [minor] — todo
@@ -170,22 +170,21 @@ item below carries `milestone: M-fused-scaled-spmv`.
 - Implementation: share BF4, BF8 and F4 dispatch across typed Eunomia conversions. Share signed INT4 scalar tails and widen the NEON loop to 16 input bytes. Hosted x86-64 runtime coverage remains open. [Sprint checklist](checklist.md#0104-packed-unpack-dispatch) · [PR #334](https://github.com/ryancinsight/hermes/pull/334)
 
 <a id="HERMES-CLIPPY-NO-DEFAULT-FEATURES"></a>
-## HERMES-CLIPPY-NO-DEFAULT-FEATURES — Make `hermes-simd-intrinsics` clippy-clean without default features [patch] — todo
-- priority: verification; milestone: M-fused-scaled-spmv; needs: none; scope: `crates/hermes-simd-intrinsics/src/x86_64/amx/session.rs`, the no-std test modules of `crates/hermes-simd-intrinsics`.
+## HERMES-CLIPPY-NO-DEFAULT-FEATURES — Isolate the minimal runtime feature graph [0.10.5] — in review
+- priority: verification; milestone: M-fused-scaled-spmv; needs: none; scope: core, intrinsics, types and facade feature forwarding, scalar fallbacks, and intrinsics test imports.
 - basis: 4cd0bdbf245b4264fe823e71ae53920c9c9cfe37; finding: non-gating F6 of the judge verdict on hermes#300, and its residual note.
-- Outcome: the `--no-default-features` lint floor holds for the library and its test targets.
-- Acceptance: `cargo clippy -p hermes-simd-intrinsics --no-default-features --all-targets -- -D warnings` exits 0; no `#[allow]` is added.
-- Evidence at basis: `session.rs:63` and `:156` end a `#[cfg(not(feature = "std"))]` block with `return Err(AmxSessionError::UnsupportedTarget);` (read), the reported `needless_return` sites. The judge reports the same command exiting 101 with 80 further errors from no-std test modules using `std`/`vec!` (for example `avx512_tiling.rs:470` in `int8_tests`); that count was not reproduced here.
-- Next step: drop the two `return`s, then gate or port the std-using test modules, and rerun the command.
+- Outcome: an external facade consumer with defaults disabled resolves neither the core `std` feature nor Mnemosyne. F16/F32/F64 scalar kernels share Eunomia FMA and square-root implementations, and archive support builds with `alloc` and `bytecheck`.
+- Acceptance: strict all-target intrinsics Clippy passes with defaults disabled. A bare-metal target builds the minimal facade. Native consumers can select either `std` or `mnemosyne-memory` independently, and both are active in the default build.
+- Evidence and remaining checks are in the [0.10.5 sprint checklist](checklist.md#0105-minimal-runtime-features).
 
 <a id="HERMES-BENCH-REPORT-TEST-ORACLES"></a>
-## HERMES-BENCH-REPORT-TEST-ORACLES — Make the `ParamValue` ordering tests independent of the implementation and of NaN sign [patch] — todo
+## HERMES-BENCH-REPORT-TEST-ORACLES — Qualify borrowed benchmark reporting and independent ordering oracles [0.10.7] — in review
 - priority: verification; milestone: M-fused-scaled-spmv; needs: none; scope: `crates/hermes-simd-benches/src/report.rs`.
 - basis: 4cd0bdbf245b4264fe823e71ae53920c9c9cfe37; finding: non-gating N2 and N5 of the second judge verdict on hermes#300.
 - Outcome: no `ParamValue` ordering test restates the implementation's expression or depends on an arbitrary NaN sign.
-- Acceptance: `param_value_variant_rank_orders_numeric_string_none` asserts a literal expected order (Numeric < String < None) instead of `a.cmp(b) == a.rank().cmp(&b.rank())` (`report.rs:384-401`); `render_group_sorts_rows_with_a_nan_parameter_last` builds its NaN from `f64::from_bits` or places the NaN row from `"NaN".parse::<f64>()` and `is_sign_negative()`, so it holds for either sign.
+- Acceptance: the variant oracle compares fixture positions for Numeric < String < None. The rendered table oracle supplies both signs of NaN with explicit bit patterns and checks numeric order, function tie-breaking and stable duplicate order.
 - Evidence at basis: the NaN test expects `["1","2","3","4","NaN"]` (`report.rs:466-477`); `"NaN"` parses to `f64::NAN`, whose sign is "arbitrary" (rust-src 1.97.0 `core/src/num/f64.rs:501-504`), and `ParamValue` orders a sign-set NaN first (`report.rs:11-12`). The tuple `(0, 1, 2)` at `:394-400` already pins the ranks, so N2 is redundancy, not a missing check. No failing platform is known.
-- Next step: rewrite both tests; run the four ordering mutants the judge listed against them.
+- Implementation: share borrowed report rows and regression keys, parse report parameters once, and append formatted fields directly to the report buffer. Compare Markdown, the baseline JSON and regression output with the fixed input fixture.
 
 <a id="HERMES-CHECKLIST-FOLD"></a>
 ## HERMES-CHECKLIST-FOLD — Fold `checklist.md` into the board and delete it [patch] — todo

@@ -232,7 +232,7 @@ fn test_masked_ops_scalar() {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[test]
 fn test_masked_ops_avx2() {
-    if std::is_x86_feature_detected!("avx2") {
+    if hermes_simd::TargetId::Avx2.is_supported() {
         test_masked_ops_for_type!(f32, Avx2, 8, |x| x as f32);
         test_masked_ops_for_type!(f64, Avx2, 4, |x| x as f64);
         test_masked_ops_for_type!(eunomia::F16, Avx2, 16, |x| eunomia::F16::from_f32(x as f32));
@@ -248,7 +248,7 @@ fn test_masked_ops_avx2() {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[test]
 fn test_masked_ops_avx512() {
-    if std::is_x86_feature_detected!("avx512f") {
+    if hermes_simd::TargetId::Avx512.is_supported() {
         test_masked_ops_for_type!(f32, Avx512, 16, |x| x as f32);
         test_masked_ops_for_type!(f64, Avx512, 8, |x| x as f64);
         test_masked_ops_for_type!(eunomia::F16, Avx512, 32, |x| eunomia::F16::from_f32(
