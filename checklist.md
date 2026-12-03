@@ -142,6 +142,13 @@ Basis `3e382ba2524a`, representative manifest `hermes-simd 0.10.0`. Target 1.0.0
 - [ ] Obtain independent exact-head review, merge the provider increment, and
       migrate Apollo before closing the consumer blocker.
 
+## Shared Themis affinity
+
+- [x] Require the published Themis 0.11.6 package and lock the matching provider revision.
+- [x] Route exact processor queries and binding on Linux and Windows through Themis. Keep the Windows NUMA coverage policy in Hermes and compute coverage from Themis readback.
+- [x] Compare applied and restored affinities by value. Cover Linux nested refusal, Windows inactive-group refusal, and idempotent explicit restoration.
+- [ ] Verify Linux and Windows hosted affinity behavior and minimal library builds.
+
 ## HS-AVX512-EVIDENCE-STANDARD-2026-08-31 [arch]
 
 - [ ] Unowned. Filed for an integrator to rule on; deliberately not executed by
@@ -689,7 +696,7 @@ Basis `3e382ba2524a`, representative manifest `hermes-simd 0.10.0`. Target 1.0.0
 - [x] Verify one resolved source each for Eunomia 0.12.1 (registry), Mnemosyne 0.10.2 (`e14d388d`), Themis 0.11.5 (`ec424230`), and Horae civil time 0.1.0 (`4679ae3a`). Run the Horae UTC timestamp test on the standalone lock.
 - [x] Use backend resize for equal alignment and the shared copy path for alignment changes. Exercise growth, shrinkage, realignment in both directions, and prefix preservation.
 - [x] Compare a standalone consumer using the global allocator on Apple silicon against main `df17ae7be972`. Nine alternating process pairs with 101 samples per case measured a median 1 MiB → 512 KiB shrink of 7.79 µs → 84 ns. The candidate resized in place in every sample for this workload.
-- [ ] Qualify Themis' allocation-free set binding on Linux and Windows, then update the package dependency floor and replace Hermes' platform affinity bindings. [Themis PR #162](https://github.com/ryancinsight/themis/pull/162)
+- [x] Publish Themis 0.11.6 with allocation-free set binding. The Hermes migration and its hosted checks are tracked under [Shared Themis affinity](#shared-themis-affinity). [Themis release](https://github.com/ryancinsight/themis/pull/163)
 - [ ] Verify hosted checks on the exact allocator PR head.
 
 ## HERMES-MNEMOSYNE-PACKAGE-1 [patch] — Owner: Codex

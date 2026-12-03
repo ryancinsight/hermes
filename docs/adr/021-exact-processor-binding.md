@@ -40,35 +40,24 @@ the affinity contract again.
 
 ## Decision
 
-Adopt option 4. `ProcessorIndex` is the operating system's logical-processor
-index. On Windows it uses the same stable flattening as the stack's topology
-queries: `group * 64 + processor_number`. Themis's
-`ProcessorGroupAffinity::from_processor` converts that index to a native group
-and one-bit mask. `ProcessorBinding::bind` validates the provider value against
-the active processor-group inventory before changing affinity.
+Hermes provides the thread-bound `ProcessorBinding` guard and
+`ProcessorIndex`. Themis owns processor identity, affinity validation, the
+operating-system calls, and readback. Hermes calls `themis::current_processor`
+for placement and `themis::bind_current_thread_to` for binding and restoring.
+On Linux the guard rejects processors outside the calling thread's current
+affinity before asking Themis to bind. This preserves nested confinement.
 
-The Windows backend uses `SetThreadGroupAffinity`, not the single-group
-`SetThreadAffinityMask`. It records the complete prior `GROUP_AFFINITY`, binds
-one bit in the requested group, and restores the prior value on scope exit. The
-guard is neither `Send` nor `Sync`: the saved affinity belongs to the calling
-thread, and restoring it from another thread would mutate the wrong thread.
-`ProcessorIndex::current` exposes the actual current processor so measurement
-instruments can verify placement after yielding.
+The guard saves the affinity Themis reports and verifies that restoration
+reads back the saved set. Windows reports the primary processor group for a
+previously unbound thread that spans multiple groups. That report is what the
+guard restores. `ProcessorBinding` is neither `Send` nor `Sync`; the saved
+affinity belongs to the calling thread.
 
-Binding returns a typed `Result`. An invalid or inactive processor is rejected
-before mutation. Unsupported targets return an explicit unsupported-platform
-variant; no target silently succeeds without binding. Platform query, bind, or
-explicit restore failures retain the operation and operating-system error code.
-An explicit `restore` method permits callers to observe restoration failure;
-`Drop` remains the panic-free unwind fallback and retries restoration when the
-guard is still active.
-
-The API remains available in `no_std`: its state is fixed-size, errors borrow
-only static operation names, and the Windows backend calls the platform ABI
-directly. The first increment implemented Windows because it was the measured
-consumer requirement. Other targets keep the same public type and return the
-unsupported variant until a native backend lands with equivalent validation
-and restoration semantics.
+Binding returns a typed result that distinguishes unsupported targets, rejected
+processor IDs and platform faults. The guard remains active after a failed
+explicit `restore` so it can retry on drop. The API works with `no_std` and
+does not allocate. The Linux restore state uses Themis's inline 4 KiB mask
+to cover processor IDs through 32,767.
 
 ## Consequences
 
@@ -79,13 +68,16 @@ and restoration semantics.
   work inside a timed kernel. Construction and destruction are cold operation
   boundaries.
 - Windows tests must prove exact current-processor identity, restoration of the
-  complete prior group affinity, invalid-request no-mutation, and explicit
+  reported prior group affinity, invalid-request no-mutation, and explicit
   restore behavior. Cross-target checks prove the unsupported implementation
   remains buildable; they do not prove runtime affinity on those targets.
 - The public surface is additive [minor]. No compatibility alias, alternate
   guard family, or consumer-owned platform wrapper remains after adoption.
 
 ## Revision history
+
+- 2026-12-03. Themis 0.11.6 supplies current processor and set binding in both
+  feature modes. Hermes keeps the guard lifetime and typed error mapping.
 
 - 2026-09-01: Add the Linux backend for `HS-PROCESSOR-BINDING-LINUX-2026-09-01`
   — `sched_getaffinity`/`sched_setaffinity` on the calling thread and
