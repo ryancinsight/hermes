@@ -1,7 +1,10 @@
 //! Dynamic runtime dispatch choosing the optimal execution backend.
 
+#[cfg(all(target_arch = "x86_64", feature = "std"))]
+use core::sync::atomic::{AtomicBool, Ordering};
+
 use crate::cpu::{AmxSupport, Avx512Support};
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", feature = "std"))]
 use hermes_simd_core::numa::{current_numa_node, verify_numa_locality};
 
 /// Dynamic hardware and layout configuration dispatcher.
@@ -37,12 +40,6 @@ fn is_multi_numa() -> bool {
     })
 }
 
-#[cfg(all(target_arch = "x86_64", not(feature = "std")))]
-#[inline]
-fn is_multi_numa() -> bool {
-    false
-}
-
 impl AdaptiveDispatcher {
     /// Dynamically choose the optimal compute backend based on hardware support,
     /// matrix shapes, aspect ratios, and NUMA node locality.
@@ -76,6 +73,7 @@ impl AdaptiveDispatcher {
 
             if has_amx && total_ops >= min_ops && !is_too_small {
                 // NUMA locality check — skip the per-call syscall on single-node hosts.
+                #[cfg(feature = "std")]
                 if is_multi_numa() {
                     if let Some(curr_node) = current_numa_node() {
                         let a_local = verify_numa_locality(
@@ -90,20 +88,18 @@ impl AdaptiveDispatcher {
                         );
 
                         if !a_local || !b_local {
-                            #[cfg(feature = "std")]
+                            static WARNED: AtomicBool = AtomicBool::new(false);
+                            let (decision, backend_name) = if has_avx512 {
+                                (DispatchDecision::Avx512, "avx512")
+                            } else {
+                                (DispatchDecision::Scalar, "scalar")
+                            };
+                            if !WARNED.load(Ordering::Relaxed)
+                                && !WARNED.swap(true, Ordering::Relaxed)
                             {
-                                static WARNED: core::sync::atomic::AtomicBool =
-                                    core::sync::atomic::AtomicBool::new(false);
-                                if !WARNED.load(core::sync::atomic::Ordering::Relaxed)
-                                    && !WARNED.swap(true, core::sync::atomic::Ordering::Relaxed)
-                                {
-                                    emit_numa_downgrade(curr_node);
-                                }
+                                emit_numa_downgrade(curr_node, backend_name);
                             }
-                            if has_avx512 {
-                                return DispatchDecision::Avx512;
-                            }
-                            return DispatchDecision::Scalar;
+                            return decision;
                         }
                     }
                 }
@@ -128,7 +124,7 @@ impl AdaptiveDispatcher {
 }
 
 #[cfg(all(feature = "std", any(target_arch = "x86_64", test)))]
-fn emit_numa_downgrade(numa_node: u32) {
+fn emit_numa_downgrade(numa_node: u32, backend_name: &'static str) {
     use tracing_core::{
         callsite::DefaultCallsite, dispatcher, field::Value, metadata::Kind, Event, Level,
         LevelFilter, Metadata,
@@ -168,7 +164,7 @@ fn emit_numa_downgrade(numa_node: u32) {
                 )),
                 Some(&numa_node),
                 Some(&"amx"),
-                Some(&"avx512"),
+                Some(&backend_name),
                 Some(&"remote_input_memory"),
             ];
             let fields = METADATA.fields().value_set_all(&values);
@@ -222,22 +218,22 @@ mod tests {
             .with_writer(buffer.clone())
             .finish();
 
-        tracing_core::dispatcher::with_default(&tracing_core::Dispatch::new(subscriber), || {
-            emit_numa_downgrade(7);
-        });
+        let dispatch = tracing_core::Dispatch::new(subscriber);
+        for backend_name in ["avx512", "scalar"] {
+            tracing_core::dispatcher::with_default(&dispatch, || {
+                emit_numa_downgrade(7, backend_name);
+            });
 
-        let output = buffer
-            .0
-            .lock()
-            .expect("event buffer remains available")
-            .clone();
-        let output = String::from_utf8(output).expect("subscriber output is UTF-8");
-        assert!(output.contains("WARN hermes_simd::dispatcher"));
-        assert!(output.contains("AMX dispatch downgraded"));
-        assert!(output.contains("numa_node=7"));
-        assert!(output.contains("from_backend=\"amx\""));
-        assert!(output.contains("to_backend=\"avx512\""));
-        assert!(output.contains("reason=\"remote_input_memory\""));
+            let output =
+                std::mem::take(&mut *buffer.0.lock().expect("event buffer remains available"));
+            let output = String::from_utf8(output).expect("subscriber output is UTF-8");
+            assert!(output.contains("WARN hermes_simd::dispatcher"));
+            assert!(output.contains("AMX dispatch downgraded"));
+            assert!(output.contains("numa_node=7"));
+            assert!(output.contains("from_backend=\"amx\""));
+            assert!(output.contains(&format!("to_backend=\"{backend_name}\"")));
+            assert!(output.contains("reason=\"remote_input_memory\""));
+        }
     }
 
     #[test]
@@ -249,7 +245,7 @@ mod tests {
             .finish();
 
         tracing_core::dispatcher::with_default(&tracing_core::Dispatch::new(subscriber), || {
-            emit_numa_downgrade(7);
+            emit_numa_downgrade(7, "avx512");
         });
 
         assert!(buffer
