@@ -18,7 +18,9 @@ eunomia = { workspace = true }
 hermes-simd-macros = { path = "../hermes-simd-macros", version = "0.9.0" }
 hermes-simd-types = { path = "../hermes-simd-types", version = "0.10.0", default-features = false }
 themis = { workspace = true }
-tracing = { workspace = true }
+
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+tracing-core = { workspace = true, features = ["std"], optional = true }
 
 [dev-dependencies]
 rkyv = { version = "0.8" }
@@ -26,6 +28,7 @@ proptest = "1.4"
 criterion = { version = "0.5", features = ["html_reports"] }
 fearless_simd = "0.7.0"
 mnemosyne = { workspace = true }
+tracing-core = { workspace = true, features = ["std"] }
 tracing-subscriber = { version = "0.3", features = ["fmt"] }
 
 [[bench]]
@@ -67,7 +70,7 @@ std = [
     "eunomia/std",
     "hermes-simd-types/std",
     "themis/std",
-    "tracing/std",
+    "dep:tracing-core",
 ]
 
 [lints]

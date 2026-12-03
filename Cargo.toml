@@ -139,7 +139,7 @@ horae-civil-time = { version = "0.1.0", git = "https://github.com/ryancinsight/h
 mnemosyne = { package = "mnemosyne-memory", git = "https://github.com/ryancinsight/Mnemosyne.git", version = "0.10.0", default-features = false }
 themis = { package = "themis-topology", git = "https://github.com/ryancinsight/themis", version = "0.11.1", default-features = false }
 eunomia = { version = "0.12.1", default-features = false }
-tracing = { version = "0.1", default-features = false }
+tracing-core = { version = "0.1.36", default-features = false }
 
 # Integer overflow must trap during development and tests (numerical-discipline
 # mandate): a silent wraparound can defeat a length/bounds check that gates an
