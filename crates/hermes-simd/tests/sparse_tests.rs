@@ -5,6 +5,9 @@
 
 use hermes_simd::*;
 
+#[path = "sparse_tests/scaled_csr_accuracy.rs"]
+mod scaled_csr_accuracy;
+
 fn validated<S>(data: S) -> ValidatedData<S>
 where
     S: hermes_simd_core::sparse::types::SparseValidate,
