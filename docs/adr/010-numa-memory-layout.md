@@ -24,6 +24,12 @@ adapter:
 - **Topology**: consumers that need node counts, distances, or processor maps
   use `themis::CpuTopology` directly.
 
+Both allocator paths resize through their native reallocation operation when
+the old and new alignments match. An alignment change allocates a replacement
+on the requested node, copies the common prefix, and frees the old block after
+success. A move or shrink advances the residency cache generation because the
+old address or tail can be released.
+
 ### 2. Thread Affinity Binding
 
 Revision 2026-09-01: the Windows mechanism recorded here originally read the
