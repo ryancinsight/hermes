@@ -2039,31 +2039,32 @@ fn test_numa_realloc_on_node_direct() {
     use hermes_simd_core::numa::{MnemosyneNumaAllocator, NumaAllocator};
 
     let allocator = MnemosyneNumaAllocator;
-    let layout1 = Layout::from_size_align(16, 8).unwrap();
-    let layout2 = Layout::from_size_align(64, 8).unwrap();
+    let mut layout = Layout::from_size_align(16, 8).unwrap();
+    let mut ptr = unsafe { allocator.alloc_on_node(layout, 0) };
+    assert!(!ptr.is_null());
 
-    unsafe {
-        // 1. Allocate initial block
-        let ptr1 = allocator.alloc_on_node(layout1, 0);
-        assert!(!ptr1.is_null());
-
-        // Fill with test pattern
-        for i in 0..16 {
-            *ptr1.add(i) = i as u8;
+    for (size, align) in [(64, 8), (8, 8), (32, 256), (16, 32)] {
+        let new_layout = Layout::from_size_align(size, align).unwrap();
+        let pattern = 7_u8;
+        // SAFETY: each successful resize replaces the allocation and updates
+        // the tracked layout; both layouts name nonzero sizes.
+        unsafe {
+            ptr.write_bytes(pattern, layout.size());
+            let resized = allocator.realloc_on_node(ptr, layout, new_layout, 0);
+            if resized.is_null() {
+                allocator.dealloc_on_node(ptr, layout, 0);
+                panic!("NUMA reallocation failed for size {size} and alignment {align}");
+            }
+            ptr = resized;
+            assert!(ptr.addr().is_multiple_of(align));
+            let preserved = core::slice::from_raw_parts(ptr, layout.size().min(size));
+            assert!(preserved.iter().all(|&byte| byte == pattern));
+            layout = new_layout;
         }
-
-        // 2. Reallocate to a larger size
-        let ptr2 = allocator.realloc_on_node(ptr1, layout1, layout2, 0);
-        assert!(!ptr2.is_null());
-
-        // Verify elements are preserved
-        for i in 0..16 {
-            assert_eq!(*ptr2.add(i), i as u8);
-        }
-
-        // 3. Deallocate
-        allocator.dealloc_on_node(ptr2, layout2, 0);
     }
+
+    // SAFETY: the final resize returned this allocation for the tracked layout.
+    unsafe { allocator.dealloc_on_node(ptr, layout, 0) };
 }
 
 #[cfg(feature = "std")]

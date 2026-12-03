@@ -138,11 +138,18 @@ item below carries `milestone: M-fused-scaled-spmv`.
 - Oracle: `git grep -nE 'ThreadGroupAffinity|sched_(set|get)|GetCurrentProcessorNumber|GetActiveProcessor' -- '*.rs'` is empty (27 hits at basis) and `cargo check -p hermes-simd-core --no-default-features` passes on x86_64-unknown-linux-gnu and x86_64-pc-windows-msvc (compile only; tests still link `std`);
   `numa::processor` and `numa::binding` tests assert bound and restored affinity by value against `current_thread_affinity()`; `binding_tests::themis_refusal_yields_unbound` feeds group 65 535 to the Windows group-bind seam and gets `Unbound`; ADR 021 (option 2 revised) and ADR 010 name `bind_current_thread_to`.
 - Non-goals: libnuma `numa_bind`, `numa/locality.rs`; moirai's `NoActiveProcessor` arm.
-- priority: tightening; milestone: M-fused-scaled-spmv; needs: themis set binding, landed by themis#133 (merge ef8de1c0, themis 0.11.5).
+- priority: tightening; milestone: M-fused-scaled-spmv; needs: [Themis allocation-free binding with defaults disabled](https://github.com/ryancinsight/themis/pull/162), published in a compatible `themis-topology` package.
 - scope: `crates/hermes-simd-core/src/numa/`, `Cargo.toml`, `Cargo.lock`, `docs/adr/010-numa-memory-layout.md`, `docs/adr/021-exact-processor-binding.md`.
-- Next step: lock themis at ef8de1c0 (0.11.5 satisfies the `0.11.1` requirement), then move each guard onto the set binding.
+- Next step: qualify a published Themis release that exports the affinity API without `std`. The Git pin already contains set binding under `std`, while the published 0.11.5 source lacks it. Update the dependency floor and lock together before moving the guards, so packaged and minimal Hermes consumers can both compile.
 - Link: moved from the themis board by its filing sweep; themis ADR 0006 cites this ID.
 - basis: 5b24c0e9e662cfb6c92d64d3187e1d3cf1639051.
+
+<a id="hermes-numa-reallocation"></a>
+## HERMES-NUMA-REALLOCATION — Reuse same-alignment NUMA allocations [0.10.6] — in review
+
+- priority: performance; milestone: M-fused-scaled-spmv; needs: none; scope: `hermes-simd-core` allocator and facade tests.
+- Outcome: both allocator configurations attempt native reallocation for equal alignments. The shared copy path handles an alignment change and preserves the original allocation on failure. Successful moves and shrinks invalidate cached residency.
+- Evidence and hosted qualification are in the [0.10.6 checklist](checklist.md#0106-provider-and-allocator-qualification).
 
 <a id="HERMES-AVX512-UNPACK-X86-32"></a>
 ## HERMES-AVX512-UNPACK-X86-32 — Limit x86 unpack dispatch to x86-64 [0.10.4] — in review

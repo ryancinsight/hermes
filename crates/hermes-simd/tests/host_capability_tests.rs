@@ -114,6 +114,11 @@ fn runtime_dispatch_accepts_inline_bounds_and_borrowed_outputs() {
         core::ptr::from_ref(&other)
     );
 
+    #[cfg(not(target_arch = "aarch64"))]
+    let scalar_lanes = f32::from(
+        u16::try_from(<Scalar as SimdStorage<eunomia::F16>>::LANE_COUNT)
+            .expect("invariant: a SIMD lane count fits in u16"),
+    );
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     let expected_lanes = if expected_x86_feature!("avx2")
         && expected_x86_feature!("fma")
@@ -121,7 +126,7 @@ fn runtime_dispatch_accepts_inline_bounds_and_borrowed_outputs() {
     {
         16.0
     } else {
-        1.0
+        scalar_lanes
     };
     #[cfg(target_arch = "aarch64")]
     let expected_lanes = f32::from(
@@ -129,7 +134,7 @@ fn runtime_dispatch_accepts_inline_bounds_and_borrowed_outputs() {
             .expect("invariant: a SIMD lane count fits in u16"),
     );
     #[cfg(not(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")))]
-    let expected_lanes = 1.0;
+    let expected_lanes = scalar_lanes;
     let sum = inline_f16_add(
         std::hint::black_box(eunomia::F16::from_f32(1.0)),
         std::hint::black_box(eunomia::F16::from_f32(2.0)),

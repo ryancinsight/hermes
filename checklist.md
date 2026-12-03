@@ -684,6 +684,14 @@ Basis `3e382ba2524a`, representative manifest `hermes-simd 0.10.0`. Target 1.0.0
 - [ ] Adopt the provider facade in Kwavers after its consumer tree and lock
       are free; this remains a separate downstream increment.
 
+## 0.10.6 provider and allocator qualification
+
+- [x] Verify one resolved source each for Eunomia 0.12.1 (registry), Mnemosyne 0.10.2 (`e14d388d`), Themis 0.11.5 (`ec424230`), and Horae civil time 0.1.0 (`4679ae3a`). Run the Horae UTC timestamp test on the standalone lock.
+- [x] Use backend resize for equal alignment and the shared copy path for alignment changes. Exercise growth, shrinkage, realignment in both directions, and prefix preservation.
+- [x] Compare a standalone consumer using the global allocator on Apple silicon against main `df17ae7be972`. Nine alternating process pairs with 101 samples per case measured a median 1 MiB → 512 KiB shrink of 7.79 µs → 84 ns. The candidate resized in place in every sample for this workload.
+- [ ] Qualify Themis' allocation-free set binding on Linux and Windows, then update the package dependency floor and replace Hermes' platform affinity bindings. [Themis PR #162](https://github.com/ryancinsight/themis/pull/162)
+- [ ] Verify hosted checks on the exact allocator PR head.
+
 ## HERMES-MNEMOSYNE-PACKAGE-1 [patch] — Owner: Codex
 
 - [x] Bind `mnemosyne` to package `mnemosyne-memory` 0.6.0.

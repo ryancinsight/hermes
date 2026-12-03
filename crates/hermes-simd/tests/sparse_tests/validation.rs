@@ -44,6 +44,17 @@ fn test_sparse_validate_csr_bounds() {
     let row_ptr_bad_last = [0i32, 1, 3];
     let data_bad_last = CsrData::new(&values[..], &col_indices[..], &row_ptr_bad_last[..], 2, 2);
     assert_eq!(data_bad_last.validate(), Err(SimdError::LengthMismatch));
+
+    for offsets in [[0, 3, 2], [0, -1, 2]] {
+        let data = CsrData::new(&values, &col_indices, &offsets, 2, 2);
+        assert_eq!(data.validate(), Err(SimdError::IndexOutOfBounds));
+    }
+
+    let row_count_overflow = CsrData::new(&values, &col_indices, &[], usize::MAX, 2);
+    assert_eq!(
+        row_count_overflow.validate(),
+        Err(SimdError::LengthMismatch)
+    );
 }
 
 #[test]
