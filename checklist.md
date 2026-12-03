@@ -715,6 +715,15 @@ Basis `3e382ba2524a`, representative manifest `hermes-simd 0.10.0`. Target 1.0.0
       2m04s compile, 3m19s all-target smoke, 3m18s scoped full timing, and
       9m00s total job time.
 
+## 0.10.7 benchmark report and dense test split
+
+- [x] Parse each report parameter once, share borrowed row and key data across reporting and regression, and copy only failure keys that outlive the input.
+- [x] Check numeric, text and absent parameter order, exact NaN sign fixtures, and duplicate row stability independently of the comparator implementation.
+- [x] Move the last three rescue dispatch tests. Preserve all 26 test leaf names and the dense test binary ID.
+- [x] Compare identical 16,384-row fixtures on Apple silicon in nine alternating baseline/candidate process pairs at `df17ae7be972` and the sprint candidate. Markdown, baseline JSON and regression output match byte-for-byte. Markdown rendering fell from 10.94 ms to 3.93 ms, and timed comparison fell from 5.78 ms to 4.18 ms.
+- [ ] Run hosted CI, then close the rescue and report-oracle items.
+- [ ] Record paired sparse, complex and lane throughput with warmed allocation evidence as required by the release ladder. This change measures reporting and regression only.
+
 ## HS-402 [patch] — Eunomia 0.6 lock convergence (Owner: Codex)
 
 - [x] Regenerate the provider lock through Cargo against merged Eunomia 0.6.

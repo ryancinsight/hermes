@@ -1,7 +1,7 @@
 use crate::criterion_results::BenchResult;
 use crate::host::HostCapabilities;
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
 
 /// A benchmark parameter parsed from its Criterion value string.
 ///
@@ -12,13 +12,13 @@ use std::fmt::Write as _;
 /// number, and a NaN with a set sign bit sorts before every non-NaN number.
 /// Equality is `cmp == Equal`, so `==`, `PartialOrd` and `Ord` agree and
 /// `==` is reflexive for NaN.
-enum ParamValue {
+enum ParamValue<'a> {
     Numeric(f64),
-    String(String),
+    String(&'a str),
     None,
 }
 
-impl ParamValue {
+impl ParamValue<'_> {
     const fn rank(&self) -> u8 {
         match self {
             Self::Numeric(_) => 0,
@@ -28,7 +28,7 @@ impl ParamValue {
     }
 }
 
-impl Ord for ParamValue {
+impl Ord for ParamValue<'_> {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         match (self, other) {
             (Self::Numeric(a), Self::Numeric(b)) => a.total_cmp(b),
@@ -39,21 +39,21 @@ impl Ord for ParamValue {
     }
 }
 
-impl PartialOrd for ParamValue {
+impl PartialOrd for ParamValue<'_> {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         Some(self.cmp(other))
     }
 }
 
-impl PartialEq for ParamValue {
+impl PartialEq for ParamValue<'_> {
     fn eq(&self, other: &Self) -> bool {
         self.cmp(other) == std::cmp::Ordering::Equal
     }
 }
 
-impl Eq for ParamValue {}
+impl Eq for ParamValue<'_> {}
 
-fn parse_param(value_str: Option<&str>) -> ParamValue {
+fn parse_param(value_str: Option<&str>) -> ParamValue<'_> {
     let Some(s) = value_str else {
         return ParamValue::None;
     };
@@ -67,43 +67,57 @@ fn parse_param(value_str: Option<&str>) -> ParamValue {
         }
     }
     s.parse::<f64>()
-        .map_or_else(|_| ParamValue::String(s.to_string()), ParamValue::Numeric)
+        .map_or_else(|_| ParamValue::String(s), ParamValue::Numeric)
 }
 
-fn format_time(ns: f64) -> String {
+fn write_time(markdown: &mut String, ns: f64) -> fmt::Result {
     if ns < 1.0 {
-        format!("{:.2} ps", ns * 1000.0)
+        write!(markdown, "{:.2} ps", ns * 1000.0)
     } else if ns < 1000.0 {
-        format!("{ns:.2} ns")
+        write!(markdown, "{ns:.2} ns")
     } else if ns < 1_000_000.0 {
-        format!("{:.2} \u{03bc}s", ns / 1000.0)
+        write!(markdown, "{:.2} \u{03bc}s", ns / 1000.0)
     } else if ns < 1_000_000_000.0 {
-        format!("{:.2} ms", ns / 1_000_000.0)
+        write!(markdown, "{:.2} ms", ns / 1_000_000.0)
     } else {
-        format!("{:.2} s", ns / 1_000_000_000.0)
+        write!(markdown, "{:.2} s", ns / 1_000_000_000.0)
     }
 }
 
-fn format_throughput(kind: &str, count: u64, ns: f64) -> String {
+fn write_throughput(markdown: &mut String, kind: &str, count: u64, ns: f64) -> fmt::Result {
     let secs = ns / 1_000_000_000.0;
     if secs <= 0.0 {
-        return "N/A".to_string();
+        return markdown.write_str("N/A");
     }
     let speed = count as f64 / secs;
     match kind {
         "Elements" if speed >= 1_000_000_000.0 => {
-            format!("{:.3} Gelem/s", speed / 1_000_000_000.0)
+            write!(markdown, "{:.3} Gelem/s", speed / 1_000_000_000.0)
         }
         "Elements" if speed >= 1_000_000.0 => {
-            format!("{:.3} Melem/s", speed / 1_000_000.0)
+            write!(markdown, "{:.3} Melem/s", speed / 1_000_000.0)
         }
-        "Elements" => format!("{speed:.3} Elem/s"),
+        "Elements" => write!(markdown, "{speed:.3} Elem/s"),
         "Bytes" if speed >= 1_000_000_000.0 => {
-            format!("{:.3} GB/s", speed / 1_000_000_000.0)
+            write!(markdown, "{:.3} GB/s", speed / 1_000_000_000.0)
         }
-        "Bytes" if speed >= 1_000_000.0 => format!("{:.3} MB/s", speed / 1_000_000.0),
-        "Bytes" => format!("{speed:.3} B/s"),
-        other => format!("{speed:.3} {other}/s"),
+        "Bytes" if speed >= 1_000_000.0 => write!(markdown, "{:.3} MB/s", speed / 1_000_000.0),
+        "Bytes" => write!(markdown, "{speed:.3} B/s"),
+        other => write!(markdown, "{speed:.3} {other}/s"),
+    }
+}
+
+struct ReportRow<'a> {
+    result: &'a BenchResult,
+    parameter: ParamValue<'a>,
+}
+
+impl<'a> ReportRow<'a> {
+    fn new(result: &'a BenchResult) -> Self {
+        Self {
+            result,
+            parameter: parse_param(result.value_str.as_deref()),
+        }
     }
 }
 
@@ -113,12 +127,12 @@ pub(crate) fn render_markdown(
     capabilities: HostCapabilities,
     generated_at: &str,
 ) -> String {
-    let mut groups: BTreeMap<String, Vec<BenchResult>> = BTreeMap::new();
+    let mut groups: BTreeMap<&str, Vec<ReportRow<'_>>> = BTreeMap::new();
     for res in results {
         groups
-            .entry(res.group_id.clone())
+            .entry(&res.group_id)
             .or_default()
-            .push(res.clone());
+            .push(ReportRow::new(res));
     }
 
     let mut markdown = String::new();
@@ -139,7 +153,7 @@ pub(crate) fn render_markdown(
     markdown.push_str("This file is dynamically generated by the benchmark runner. Performance values represent point estimates computed by Criterion. ISA-specific rows only validate features detected on this host; unsupported AVX-512/AMX paths require a matching runner.\n\n");
 
     for (group_name, mut items) in groups {
-        render_group(&mut markdown, &group_name, &mut items);
+        render_group(&mut markdown, group_name, &mut items);
     }
     while markdown.ends_with("\n\n") {
         markdown.pop();
@@ -147,33 +161,29 @@ pub(crate) fn render_markdown(
     markdown
 }
 
-fn render_group(markdown: &mut String, group_name: &str, items: &mut [BenchResult]) {
+fn render_group(markdown: &mut String, group_name: &str, items: &mut [ReportRow<'_>]) {
     let _ = writeln!(markdown, "## {group_name}");
     markdown.push('\n');
     items.sort_by(|a, b| {
-        let a_param = parse_param(a.value_str.as_deref());
-        let b_param = parse_param(b.value_str.as_deref());
-        match a_param.cmp(&b_param) {
-            std::cmp::Ordering::Equal => a.function_id.cmp(&b.function_id),
-            other => other,
-        }
+        a.parameter
+            .cmp(&b.parameter)
+            .then_with(|| a.result.function_id.cmp(&b.result.function_id))
     });
 
-    let has_params = items.iter().any(|item| item.value_str.is_some());
-    let group_wide_baseline = group_wide_baseline(items);
-    let baselines = parameter_baselines(items, group_wide_baseline.is_some());
-    let has_speedup = group_wide_baseline.is_some() || !baselines.is_empty();
+    let has_params = items.iter().any(|item| item.result.value_str.is_some());
+    let group_baseline = group_wide_baseline(items);
+    let baselines = parameter_baselines(items, group_baseline.is_some());
+    let has_speedup = group_baseline.is_some() || !baselines.is_empty();
     render_header(markdown, has_params, has_speedup);
 
-    for item in items {
-        render_row(
-            markdown,
-            item,
-            has_params,
-            has_speedup,
-            group_wide_baseline.as_ref(),
-            &baselines,
-        );
+    for row in items {
+        let item = row.result;
+        let baseline = group_baseline.or_else(|| {
+            baselines
+                .get(item.value_str.as_deref().unwrap_or("none"))
+                .copied()
+        });
+        render_row(markdown, item, has_params, has_speedup, baseline);
     }
     markdown.push('\n');
 }
@@ -205,108 +215,60 @@ fn render_row(
     item: &BenchResult,
     has_params: bool,
     has_speedup: bool,
-    group_wide_baseline: Option<&BenchResult>,
-    baselines: &BTreeMap<String, BenchResult>,
+    baseline: Option<&BenchResult>,
 ) {
-    let time_formatted = format_time(item.time_ns);
-    let throughput_formatted = match (&item.throughput_kind, item.throughput_val) {
-        (Some(kind), Some(val)) => format_throughput(kind, val, item.time_ns),
-        _ => "N/A".to_string(),
-    };
-    let speedup_str = speedup_string(item, group_wide_baseline, baselines);
-
-    match (has_params, has_speedup) {
-        (true, true) => {
-            let _ = writeln!(
-                markdown,
-                "| {} | {} | {} | {} | {} |",
-                item.function_id,
-                item.value_str.as_deref().unwrap_or("-"),
-                time_formatted,
-                throughput_formatted,
-                speedup_str
-            );
-        }
-        (true, false) => {
-            let _ = writeln!(
-                markdown,
-                "| {} | {} | {} | {} |",
-                item.function_id,
-                item.value_str.as_deref().unwrap_or("-"),
-                time_formatted,
-                throughput_formatted
-            );
-        }
-        (false, true) => {
-            let _ = writeln!(
-                markdown,
-                "| {} | {} | {} | {} |",
-                item.function_id, time_formatted, throughput_formatted, speedup_str
-            );
-        }
-        (false, false) => {
-            let _ = writeln!(
-                markdown,
-                "| {} | {} | {} |",
-                item.function_id, time_formatted, throughput_formatted
-            );
-        }
+    let _ = write!(markdown, "| {} | ", item.function_id);
+    if has_params {
+        let _ = write!(markdown, "{} | ", item.value_str.as_deref().unwrap_or("-"));
     }
-}
-
-fn speedup_string(
-    item: &BenchResult,
-    group_wide_baseline: Option<&BenchResult>,
-    baselines: &BTreeMap<String, BenchResult>,
-) -> String {
-    let param_key = item.value_str.clone().unwrap_or_else(|| "none".to_string());
-    if let Some(base_item) = group_wide_baseline {
-        return speedup_against(item, base_item);
-    }
-    baselines
-        .get(&param_key)
-        .map_or_else(|| "-".to_string(), |base| speedup_against(item, base))
-}
-
-fn speedup_against(item: &BenchResult, base_item: &BenchResult) -> String {
-    if item.function_id == base_item.function_id {
-        format!("1.00x (Baseline: {})", base_item.function_id)
+    let _ = write_time(markdown, item.time_ns);
+    markdown.push_str(" | ");
+    if let (Some(kind), Some(value)) = (&item.throughput_kind, item.throughput_val) {
+        let _ = write_throughput(markdown, kind, value, item.time_ns);
     } else {
-        format!("{:.2}x", base_item.time_ns / item.time_ns)
+        markdown.push_str("N/A");
     }
-}
-
-fn group_wide_baseline(items: &[BenchResult]) -> Option<BenchResult> {
-    let mut baseline = None;
-    for item in items {
-        if is_baseline_candidate(&item.function_id)
-            && item.value_str.is_none()
-            && baseline.as_ref().is_none_or(|existing: &BenchResult| {
-                existing.function_id != "scalar_iter" && item.function_id == "scalar_iter"
-            })
-        {
-            baseline = Some(item.clone());
+    if has_speedup {
+        markdown.push_str(" | ");
+        match baseline {
+            Some(base) if item.function_id == base.function_id => {
+                let _ = write!(markdown, "1.00x (Baseline: {})", base.function_id);
+            }
+            Some(base) => {
+                let _ = write!(markdown, "{:.2}x", base.time_ns / item.time_ns);
+            }
+            None => markdown.push('-'),
         }
     }
-    baseline
+    markdown.push_str(" |\n");
 }
 
-fn parameter_baselines(
-    items: &[BenchResult],
+fn group_wide_baseline<'a>(items: &[ReportRow<'a>]) -> Option<&'a BenchResult> {
+    items
+        .iter()
+        .map(|row| row.result)
+        .filter(|item| item.value_str.is_none() && is_baseline_candidate(&item.function_id))
+        .min_by_key(|item| item.function_id != "scalar_iter")
+}
+
+fn parameter_baselines<'a>(
+    items: &[ReportRow<'a>],
     has_group_wide_baseline: bool,
-) -> BTreeMap<String, BenchResult> {
-    let mut baselines: BTreeMap<String, BenchResult> = BTreeMap::new();
+) -> BTreeMap<&'a str, &'a BenchResult> {
+    let mut baselines = BTreeMap::new();
     if has_group_wide_baseline {
         return baselines;
     }
-    for item in items {
-        let param_key = item.value_str.clone().unwrap_or_else(|| "none".to_string());
-        if is_baseline_candidate(&item.function_id)
-            && baselines.get(&param_key).is_none_or(|existing| {
-                existing.function_id != "scalar_iter" && item.function_id == "scalar_iter"
-            })
-        {
-            baselines.insert(param_key, item.clone());
+    for item in items.iter().map(|row| row.result) {
+        if is_baseline_candidate(&item.function_id) {
+            baselines
+                .entry(item.value_str.as_deref().unwrap_or("none"))
+                .and_modify(|existing: &mut &BenchResult| {
+                    if existing.function_id != "scalar_iter" && item.function_id == "scalar_iter" {
+                        *existing = item;
+                    }
+                })
+                .or_insert(item);
         }
     }
     baselines
@@ -321,7 +283,7 @@ fn is_baseline_candidate(function_id: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_throughput, parse_param, render_group, ParamValue};
+    use super::{parse_param, render_group, write_throughput, ParamValue, ReportRow};
     use crate::criterion_results::BenchResult;
     use std::cmp::Ordering;
 
@@ -344,13 +306,15 @@ mod tests {
 
     #[test]
     fn formats_byte_throughput() {
-        assert_eq!(format_throughput("Bytes", 1_000, 1_000.0), "1.000 GB/s");
+        let mut output = String::new();
+        write_throughput(&mut output, "Bytes", 1_000, 1_000.0).unwrap();
+        assert_eq!(output, "1.000 GB/s");
     }
 
     #[test]
     fn param_value_orders_by_variant_then_payload() {
         let numeric = ParamValue::Numeric;
-        let text = |s: &str| ParamValue::String(s.to_string());
+        let text = ParamValue::String;
         assert_eq!(numeric(1.0).cmp(&numeric(2.0)), Ordering::Less);
         assert_eq!(numeric(2.0).cmp(&numeric(2.0)), Ordering::Equal);
         assert_eq!(text("a").cmp(&text("b")), Ordering::Less);
@@ -360,8 +324,8 @@ mod tests {
         assert_eq!(ParamValue::None.cmp(&ParamValue::None), Ordering::Equal);
     }
 
-    fn order_samples() -> Vec<ParamValue> {
-        let mut samples: Vec<ParamValue> = [
+    fn order_samples() -> Vec<ParamValue<'static>> {
+        let mut samples: Vec<ParamValue<'_>> = [
             POSITIVE_NAN,
             NEGATIVE_NAN,
             f64::INFINITY,
@@ -375,30 +339,23 @@ mod tests {
         .into_iter()
         .map(ParamValue::Numeric)
         .collect();
-        samples.extend(["", "a", "b"].map(|s| ParamValue::String(s.to_string())));
+        samples.extend(["", "a", "b"].map(ParamValue::String));
         samples.push(ParamValue::None);
         samples
     }
 
     #[test]
     fn param_value_variant_rank_orders_numeric_string_none() {
-        let samples = order_samples();
-        for a in &samples {
-            for b in &samples {
-                let cross_variant = std::mem::discriminant(a) != std::mem::discriminant(b);
-                if cross_variant {
-                    assert_eq!(a.cmp(b), a.rank().cmp(&b.rank()));
-                }
+        let ascending = [
+            ParamValue::Numeric(POSITIVE_NAN),
+            ParamValue::String(""),
+            ParamValue::None,
+        ];
+        for (i, a) in ascending.iter().enumerate() {
+            for (j, b) in ascending.iter().enumerate() {
+                assert_eq!(a.cmp(b), i.cmp(&j));
             }
         }
-        assert_eq!(
-            (
-                ParamValue::Numeric(POSITIVE_NAN).rank(),
-                ParamValue::String(String::new()).rank(),
-                ParamValue::None.rank()
-            ),
-            (0, 1, 2)
-        );
     }
 
     #[test]
@@ -454,26 +411,41 @@ mod tests {
     }
 
     #[test]
-    fn render_group_sorts_rows_with_a_nan_parameter_last() {
-        let row = |value: &str| BenchResult {
+    fn render_group_orders_both_nan_signs_and_keeps_equal_keys_stable() {
+        let row = |function: &str, value: &str, time_ns| BenchResult {
             group_id: "g".to_string(),
-            function_id: "f".to_string(),
+            function_id: function.to_string(),
             value_str: Some(value.to_string()),
-            time_ns: 1.0,
+            time_ns,
             throughput_kind: None,
             throughput_val: None,
         };
-        let mut items = ["4", "NaN", "1", "3", "2"].map(row);
+        let results = [
+            row("z", "4", 1.0),
+            row("z", "NaN", 2.0),
+            row("z", "-NaN", 3.0),
+            row("z", "1", 4.0),
+            row("a", "1", 5.0),
+            row("a", "1", 6.0),
+        ];
+        let mut items = results.each_ref().map(ReportRow::new);
+        items[1].parameter = ParamValue::Numeric(POSITIVE_NAN);
+        items[2].parameter = ParamValue::Numeric(NEGATIVE_NAN);
         let mut markdown = String::new();
         render_group(&mut markdown, "g", &mut items);
-        let order: Vec<&str> = items
-            .iter()
-            .map(|item| {
-                item.value_str
-                    .as_deref()
-                    .expect("invariant: every row has a value")
-            })
-            .collect();
-        assert_eq!(order, ["1", "2", "3", "4", "NaN"]);
+        assert_eq!(
+            markdown,
+            concat!(
+                "## g\n\n",
+                "| Function | Parameter | Time | Throughput |\n",
+                "|---|---|---|---|\n",
+                "| z | -NaN | 3.00 ns | N/A |\n",
+                "| a | 1 | 5.00 ns | N/A |\n",
+                "| a | 1 | 6.00 ns | N/A |\n",
+                "| z | 1 | 4.00 ns | N/A |\n",
+                "| z | 4 | 1.00 ns | N/A |\n",
+                "| z | NaN | 2.00 ns | N/A |\n\n",
+            )
+        );
     }
 }
