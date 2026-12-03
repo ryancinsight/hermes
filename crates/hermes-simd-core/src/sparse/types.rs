@@ -441,21 +441,27 @@ impl<T, V: AsRef<[T]>, I: AsRef<[i32]>> SparseValidate for CsrMatrix<T, V, I> {
         if col_indices.len() != values.len() {
             return Err(crate::SimdError::LengthMismatch);
         }
-        if row_ptr.len() != self.nrows + 1 {
+        let Some((&first, row_ends)) = row_ptr.split_first() else {
+            return Err(crate::SimdError::LengthMismatch);
+        };
+        if row_ends.len() != self.nrows {
             return Err(crate::SimdError::LengthMismatch);
         }
-        if row_ptr[0] != 0 {
+        if first != 0 {
             return Err(crate::SimdError::IndexOutOfBounds);
         }
-        if row_ptr[self.nrows] as usize != values.len() {
+        if usize::try_from(row_ptr[self.nrows]).ok() != Some(values.len()) {
             return Err(crate::SimdError::LengthMismatch);
         }
-        for i in 0..self.nrows {
-            let start = row_ptr[i];
-            let end = row_ptr[i + 1];
-            if start < 0 || end < start || end as usize > values.len() {
+
+        // A nondecreasing sequence from zero to values.len() bounds every
+        // intermediate offset. Carry the preceding offset across iterations.
+        let mut previous = first;
+        for &end in row_ends {
+            if end < previous {
                 return Err(crate::SimdError::IndexOutOfBounds);
             }
+            previous = end;
         }
         for &col in col_indices {
             // Compare in `usize` after the sign check: an `i32` bound

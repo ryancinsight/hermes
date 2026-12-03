@@ -274,3 +274,72 @@ fn test_bcoo_cow_to_owned_promotes() {
     cow.spmv(&x, &mut y);
     assert_eq!(y, [2.0, 4.0, 6.0, 8.0]);
 }
+
+#[test]
+fn validated_sparse_cow_checks_indices_before_cloning_values() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct CountedClone<'a>(&'a AtomicUsize);
+
+    impl Clone for CountedClone<'_> {
+        fn clone(&self) -> Self {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Self(self.0)
+        }
+    }
+
+    let clones = AtomicUsize::new(0);
+    let values = [CountedClone(&clones)];
+    let invalid_csr =
+        SparseCow::<_, Validated<Csr>, Scalar>::from_slices(&values, &[1], &[0, 1], 1, 1);
+    let invalid_sellp = SparseCow::<_, Validated<SellP<1>>, Scalar>::from_slices(
+        &values,
+        &[1],
+        &[0, 1],
+        &[1],
+        1,
+        1,
+    );
+    let invalid_bcoo = SparseCow::<_, Validated<BlockedCoo<1, 1>>, Scalar>::from_slices(
+        &values,
+        &[0],
+        &[1],
+        1,
+        1,
+        1,
+    );
+
+    assert!(matches!(invalid_csr, Err(SimdError::IndexOutOfBounds)));
+    assert!(matches!(invalid_sellp, Err(SimdError::IndexOutOfBounds)));
+    assert!(matches!(invalid_bcoo, Err(SimdError::IndexOutOfBounds)));
+    assert_eq!(clones.load(Ordering::Relaxed), 0);
+
+    let csr =
+        SparseCow::<_, Validated<Csr>, Scalar>::from_slices(&values, &[0], &[0, 1], 1, 1).unwrap();
+    assert!(csr.is_owned());
+    assert_eq!(clones.load(Ordering::Relaxed), 1);
+
+    let sellp = SparseCow::<_, Validated<SellP<1>>, Scalar>::from_slices(
+        &values,
+        &[0],
+        &[0, 1],
+        &[1],
+        1,
+        1,
+    )
+    .unwrap();
+    assert!(sellp.is_owned());
+    assert_eq!(clones.load(Ordering::Relaxed), 2);
+
+    let bcoo = SparseCow::<_, Validated<BlockedCoo<1, 1>>, Scalar>::from_slices(
+        &values,
+        &[0],
+        &[0],
+        1,
+        1,
+        1,
+    )
+    .unwrap();
+    assert!(bcoo.is_owned());
+    assert_eq!(clones.load(Ordering::Relaxed), 3);
+}
