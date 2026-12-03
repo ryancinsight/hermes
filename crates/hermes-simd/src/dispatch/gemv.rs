@@ -72,6 +72,7 @@ where
 #[cfg(test)]
 mod tests {
     use crate::dispatch::gemv;
+    use alloc::{vec, vec::Vec};
 
     /// Naive reference `y = A·x` (`A` row-major `nrows × ncols`).
     fn reference(a: &[f64], x: &[f64], nrows: usize, ncols: usize) -> Vec<f64> {

@@ -23,9 +23,9 @@ themis = { workspace = true }
 tracing-core = { workspace = true, features = ["std"], optional = true }
 
 [dev-dependencies]
-rkyv = { version = "0.8" }
+rkyv.workspace = true
 proptest = "1.4"
-criterion = { version = "0.5", features = ["html_reports"] }
+criterion.workspace = true
 fearless_simd = "0.7.0"
 mnemosyne = { workspace = true }
 tracing-core = { workspace = true, features = ["std"] }

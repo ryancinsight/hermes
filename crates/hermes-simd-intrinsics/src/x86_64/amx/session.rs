@@ -53,18 +53,18 @@ impl AmxSession {
     /// or enabled for the current process.
     #[inline]
     pub fn new(config: &AmxConfig) -> Result<Self, AmxSessionError> {
-        if !super::amx_runtime_supported() {
-            return Err(AmxSessionError::UnsupportedTarget);
-        }
-
         #[cfg(not(feature = "std"))]
         {
             let _ = config;
-            return Err(AmxSessionError::UnsupportedTarget);
+            Err(AmxSessionError::UnsupportedTarget)
         }
 
         #[cfg(feature = "std")]
         {
+            if !super::amx_runtime_supported() {
+                return Err(AmxSessionError::UnsupportedTarget);
+            }
+
             let depth = SESSION_DEPTH.with(|d| {
                 let val = d.get();
                 d.set(val + 1);
@@ -146,18 +146,18 @@ impl AmxBatchSession {
     /// or enabled for the current process.
     #[inline]
     pub fn begin(config: &AmxConfig) -> Result<Self, AmxSessionError> {
-        if !super::amx_runtime_supported() {
-            return Err(AmxSessionError::UnsupportedTarget);
-        }
-
         #[cfg(not(feature = "std"))]
         {
             let _ = config;
-            return Err(AmxSessionError::UnsupportedTarget);
+            Err(AmxSessionError::UnsupportedTarget)
         }
 
         #[cfg(feature = "std")]
         {
+            if !super::amx_runtime_supported() {
+                return Err(AmxSessionError::UnsupportedTarget);
+            }
+
             unsafe {
                 raw::ldtilecfg(config);
             }

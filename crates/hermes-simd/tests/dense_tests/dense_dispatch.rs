@@ -156,7 +156,7 @@ fn test_monomorphized_vector_ops() {
     // -------------------------------------------------------------------------
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        if std::is_x86_feature_detected!("avx2") {
+        if hermes_simd::TargetId::Avx2.is_supported() {
             // f32 (8 lanes)
             let a = Vector::<f32, Avx2>::splat(2.0f32);
             let b = Vector::<f32, Avx2>::splat(3.0f32);
@@ -196,7 +196,7 @@ fn test_monomorphized_vector_ops() {
     // -------------------------------------------------------------------------
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        if std::is_x86_feature_detected!("avx512f") {
+        if hermes_simd::TargetId::Avx512.is_supported() {
             // f32 (16 lanes)
             let a = Vector::<f32, Avx512>::splat(2.0f32);
             let b = Vector::<f32, Avx512>::splat(3.0f32);

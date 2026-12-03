@@ -238,7 +238,7 @@ macro_rules! assert_arch_matches_scalar {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[test]
 fn interleaved_complex_avx2_matches_scalar_backend() {
-    if !(std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma")) {
+    if !hermes_simd::TargetId::Avx2.is_supported() {
         return;
     }
     assert_arch_matches_scalar!(f32, hermes_simd::Avx2, false);
@@ -250,7 +250,7 @@ fn interleaved_complex_avx2_matches_scalar_backend() {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[test]
 fn interleaved_complex_avx512_matches_scalar_backend() {
-    if !std::is_x86_feature_detected!("avx512f") {
+    if !hermes_simd::TargetId::Avx512.is_supported() {
         return;
     }
     assert_arch_matches_scalar!(f32, hermes_simd::Avx512, false);

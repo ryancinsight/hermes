@@ -6,6 +6,21 @@
 use hermes_simd::*;
 use hermes_simd_macros::runtime_dispatch;
 
+// The test harness links std even when Hermes only has compile-time probes.
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+macro_rules! expected_x86_feature {
+    ($feature:tt) => {{
+        #[cfg(feature = "std")]
+        {
+            std::is_x86_feature_detected!($feature)
+        }
+        #[cfg(not(feature = "std"))]
+        {
+            cfg!(target_feature = $feature)
+        }
+    }};
+}
+
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HostDispatch {
@@ -16,9 +31,9 @@ enum HostDispatch {
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 fn expected_x86_dispatch() -> HostDispatch {
-    if std::is_x86_feature_detected!("avx512f") {
+    if expected_x86_feature!("avx512f") {
         HostDispatch::Avx512
-    } else if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+    } else if expected_x86_feature!("avx2") && expected_x86_feature!("fma") {
         HostDispatch::Avx2
     } else {
         HostDispatch::Scalar
@@ -100,9 +115,9 @@ fn runtime_dispatch_accepts_inline_bounds_and_borrowed_outputs() {
     );
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    let expected_lanes = if std::is_x86_feature_detected!("avx2")
-        && std::is_x86_feature_detected!("fma")
-        && std::is_x86_feature_detected!("f16c")
+    let expected_lanes = if expected_x86_feature!("avx2")
+        && expected_x86_feature!("fma")
+        && expected_x86_feature!("f16c")
     {
         16.0
     } else {
@@ -139,11 +154,11 @@ fn target_id_support_matches_host_features() {
     {
         assert_eq!(
             TargetId::Avx2.is_supported(),
-            std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma")
+            expected_x86_feature!("avx2") && expected_x86_feature!("fma")
         );
         assert_eq!(
             TargetId::Avx512.is_supported(),
-            std::is_x86_feature_detected!("avx512f")
+            expected_x86_feature!("avx512f")
         );
         assert!(!TargetId::Neon.is_supported());
     }
@@ -167,8 +182,8 @@ fn target_id_support_matches_host_features() {
 fn scalar_dispatch_requirement_preserves_direct_avx2_f16_fallback() {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        let avx2 = std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma");
-        let avx2_f16 = avx2 && std::is_x86_feature_detected!("f16c");
+        let avx2 = expected_x86_feature!("avx2") && expected_x86_feature!("fma");
+        let avx2_f16 = avx2 && expected_x86_feature!("f16c");
 
         const {
             assert!(!<Avx2 as SimdStorage<f32>>::REQUIRES_F16C);
@@ -192,7 +207,7 @@ fn scalar_dispatch_requirement_preserves_direct_avx2_f16_fallback() {
 fn fma_support_matches_runtime_feature_detector() {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        let expected = std::is_x86_feature_detected!("fma");
+        let expected = cfg!(feature = "std") && expected_x86_feature!("fma");
         assert_eq!(has_fma3(), expected);
         assert_eq!(<f32 as FmaSupport>::has_fma(), expected);
         assert_eq!(<f64 as FmaSupport>::has_fma(), expected);
@@ -457,7 +472,7 @@ where
 fn avx2_backend_matches_runtime_dispatch_on_this_host() {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        if !(std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma")) {
+        if !(expected_x86_feature!("avx2") && expected_x86_feature!("fma")) {
             return;
         }
 
@@ -528,15 +543,14 @@ fn view_exists_only_for_executable_arch() {
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        let host_avx2 =
-            std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma");
+        let host_avx2 = expected_x86_feature!("avx2") && expected_x86_feature!("fma");
         assert_eq!(
             SimdView::<f32, Avx2, Unaligned, Unmasked, &[f32]>::new(&data).is_some(),
             host_avx2,
             "AVX2 view availability must track the host probe"
         );
 
-        let host_avx512 = std::is_x86_feature_detected!("avx512f");
+        let host_avx512 = expected_x86_feature!("avx512f");
         assert_eq!(
             SimdView::<f32, Avx512, Unaligned, Unmasked, &[f32]>::new(&data).is_some(),
             host_avx512,
@@ -558,7 +572,7 @@ fn mutable_view_exists_only_for_executable_arch() {
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        let host_avx512 = std::is_x86_feature_detected!("avx512f");
+        let host_avx512 = expected_x86_feature!("avx512f");
         assert_eq!(
             SimdView::<f32, Avx512, Unaligned, Unmasked, &mut [f32]>::new_mut(&mut data).is_some(),
             host_avx512

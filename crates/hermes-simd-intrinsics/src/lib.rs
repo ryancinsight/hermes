@@ -36,6 +36,9 @@
 )]
 extern crate alloc;
 
+#[cfg(all(test, not(feature = "std")))]
+extern crate std;
+
 // `#[runtime_dispatch]` emits absolute paths to the architecture markers
 // (`hermes_simd_intrinsics::Avx512`, …). This alias lets an expansion inside
 // this crate resolve those paths to the crate itself.

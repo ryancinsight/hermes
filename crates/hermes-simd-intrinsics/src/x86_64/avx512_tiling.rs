@@ -264,6 +264,7 @@ pub use crate::unpack_int4;
 #[cfg(test)]
 mod int8_tests {
     use super::*;
+    use alloc::vec::Vec;
 
     #[test]
     fn signed_tile_matches_wrapping_scalar_bitwise() {

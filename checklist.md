@@ -762,3 +762,12 @@ Basis `3e382ba2524a`, representative manifest `hermes-simd 0.10.0`. Target 1.0.0
   `cargo doc -p hermes-simd --no-deps --locked`. CI source policy is updated
   for the default providers and `cargo deny check` passes locally; the PR CI
   rerun remains the merge gate.
+
+## 0.10.5 minimal runtime features
+
+- [x] Disable inherited core defaults on the intrinsics dependency edge. Keep archive validation with the shared `alloc` and `bytecheck` dependency from [PR #335](https://github.com/ryancinsight/hermes/pull/335).
+- [x] Use shared Eunomia scalar FMA and square-root routines. Keep half-even rounding and test-only standard-library access with defaults disabled.
+- [x] Check the four facade configurations on Rust 1.95.0: minimal, `std` only, `mnemosyne-memory` only, and defaults. Pass strict minimal intrinsics Clippy on Apple silicon and x86-64 Linux. Pass all 487 native minimal facade and intrinsics tests.
+- [x] Compile the facade for `aarch64-unknown-none` with defaults disabled using nightly `build-std=core,alloc`. Add the bare-metal check to the pinned stable CI job.
+- [x] Compare an external facade consumer against main `1e1b7aee03a5e` with defaults disabled and identical Rust 1.97.0 release settings. An aligned vector allocation and SIMD sum give 3.5 in both builds. With the combined dependency lock, the graph falls from 47 to 29 packages including the fixture, and the stripped Apple-silicon executable falls from 419,584 to 319,040 bytes.
+- [ ] Verify the hosted checks and repeat the external consumer check on the packaged release cohort.
