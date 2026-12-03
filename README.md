@@ -217,6 +217,11 @@ accumulating across depth in registers.
 Sparse SpMV, register-blocked tiling, and the packed sub-byte kernels are
 unconditional parts of the library, not opt-in features.
 
+## Architecture support
+
+The x86 SIMD backends target x86-64. 32-bit x86 is outside the supported
+Hermes target set. AArch64 uses NEON for native lane kernels.
+
 ## Intel AMX status
 
 **AMX dispatches only where the full permission chain holds — which is no

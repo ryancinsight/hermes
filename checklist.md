@@ -14,6 +14,14 @@ Basis `3e382ba2524a`, representative manifest `hermes-simd 0.10.0`. Target 1.0.0
 - [ ] [major] **1.0.0-beta.1 scope.** Freeze the delivered operation set under ADR 026. Run the example with packaged libraries and check the tails of vector-width batches. Keep hardware claims within the ADR’s supported evidence scope.
 - [ ] [major] **1.0.0-beta.1 → 1.0.0-rc.1 → 1.0.0.** Freeze the supported surface at beta. The external SIMD consumer agrees with scalar CSR on both precisions and the four existing milestone exits pass. Repeat the applicable exits on the exact RC before stable promotion. Run the [release scope](docs/adr/026-release-scope.md) exits and attach reviewed, exact-revision evidence for this member’s [Atlas qualification criteria](https://github.com/ryancinsight/atlas/blob/17b0124a7548ad81e817284afc5cb115c1d1bc78/docs/parity/repositories.json).
 
+## 0.10.4 packed unpack dispatch
+
+- [x] Share signed INT4 dispatch and scalar tails across public entry points, and widen NEON decoding to 16 packed bytes per iteration.
+- [x] Select x86-64 BF4, BF8 and F4 backends once per call using the full required ISA features. Cover source and destination boundaries, nibble order, and exact floating-point bits.
+- [x] Pass 547 local workspace tests, strict workspace Clippy and x86-64 Linux and Windows compile checks. Pass Linux x86-64 `no_std` library checks with baseline and AVX-512 features.
+- [x] Record paired Apple silicon timings. INT4 decode time fell 44.2% at 4 KiB and 44.1% at 64 KiB, with increases below 0.08 ns at 8 and 16 bytes.
+- [ ] Pass hosted x86-64 runtime checks and review the exact PR revision. [PR #334](https://github.com/ryancinsight/hermes/pull/334)
+
 ## HERMES-MACOS-NATIVE-20261013 [patch]
 
 - [x] Refresh the task branch from current upstream before native validation.
@@ -675,6 +683,14 @@ Basis `3e382ba2524a`, representative manifest `hermes-simd 0.10.0`. Target 1.0.0
 - [x] Cover f32/f64 public-facade values, tails, and exact length errors.
 - [ ] Adopt the provider facade in Kwavers after its consumer tree and lock
       are free; this remains a separate downstream increment.
+
+## 0.10.6 provider and allocator qualification
+
+- [x] Verify one resolved source each for Eunomia 0.12.1 (registry), Mnemosyne 0.10.2 (`e14d388d`), Themis 0.11.5 (`ec424230`), and Horae civil time 0.1.0 (`4679ae3a`). Run the Horae UTC timestamp test on the standalone lock.
+- [x] Use backend resize for equal alignment and the shared copy path for alignment changes. Exercise growth, shrinkage, realignment in both directions, and prefix preservation.
+- [x] Compare a standalone consumer using the global allocator on Apple silicon against main `df17ae7be972`. Nine alternating process pairs with 101 samples per case measured a median 1 MiB → 512 KiB shrink of 7.79 µs → 84 ns. The candidate resized in place in every sample for this workload.
+- [ ] Qualify Themis' allocation-free set binding on Linux and Windows, then update the package dependency floor and replace Hermes' platform affinity bindings. [Themis PR #162](https://github.com/ryancinsight/themis/pull/162)
+- [ ] Verify hosted checks on the exact allocator PR head.
 
 ## HERMES-MNEMOSYNE-PACKAGE-1 [patch] — Owner: Codex
 

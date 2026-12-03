@@ -138,29 +138,36 @@ item below carries `milestone: M-fused-scaled-spmv`.
 - Oracle: `git grep -nE 'ThreadGroupAffinity|sched_(set|get)|GetCurrentProcessorNumber|GetActiveProcessor' -- '*.rs'` is empty (27 hits at basis) and `cargo check -p hermes-simd-core --no-default-features` passes on x86_64-unknown-linux-gnu and x86_64-pc-windows-msvc (compile only; tests still link `std`);
   `numa::processor` and `numa::binding` tests assert bound and restored affinity by value against `current_thread_affinity()`; `binding_tests::themis_refusal_yields_unbound` feeds group 65 535 to the Windows group-bind seam and gets `Unbound`; ADR 021 (option 2 revised) and ADR 010 name `bind_current_thread_to`.
 - Non-goals: libnuma `numa_bind`, `numa/locality.rs`; moirai's `NoActiveProcessor` arm.
-- priority: tightening; milestone: M-fused-scaled-spmv; needs: themis set binding, landed by themis#133 (merge ef8de1c0, themis 0.11.5).
+- priority: tightening; milestone: M-fused-scaled-spmv; needs: [Themis allocation-free binding with defaults disabled](https://github.com/ryancinsight/themis/pull/162), published in a compatible `themis-topology` package.
 - scope: `crates/hermes-simd-core/src/numa/`, `Cargo.toml`, `Cargo.lock`, `docs/adr/010-numa-memory-layout.md`, `docs/adr/021-exact-processor-binding.md`.
-- Next step: lock themis at ef8de1c0 (0.11.5 satisfies the `0.11.1` requirement), then move each guard onto the set binding.
+- Next step: qualify a published Themis release that exports the affinity API without `std`. The Git pin already contains set binding under `std`, while the published 0.11.5 source lacks it. Update the dependency floor and lock together before moving the guards, so packaged and minimal Hermes consumers can both compile.
 - Link: moved from the themis board by its filing sweep; themis ADR 0006 cites this ID.
 - basis: 5b24c0e9e662cfb6c92d64d3187e1d3cf1639051.
 
+<a id="hermes-numa-reallocation"></a>
+## HERMES-NUMA-REALLOCATION — Reuse same-alignment NUMA allocations [0.10.6] — in review
+
+- priority: performance; milestone: M-fused-scaled-spmv; needs: none; scope: `hermes-simd-core` allocator and facade tests.
+- Outcome: both allocator configurations attempt native reallocation for equal alignments. The shared copy path handles an alignment change and preserves the original allocation on failure. Successful moves and shrinks invalidate cached residency.
+- Evidence and hosted qualification are in the [0.10.6 checklist](checklist.md#0106-provider-and-allocator-qualification).
+
 <a id="HERMES-AVX512-UNPACK-X86-32"></a>
-## HERMES-AVX512-UNPACK-X86-32 — Build the AVX-512 unpack dispatch on 32-bit x86 or exclude that target [patch] — todo
+## HERMES-AVX512-UNPACK-X86-32 — Limit x86 unpack dispatch to x86-64 [0.10.4] — in review
 - priority: verification; milestone: M-fused-scaled-spmv; needs: none; scope: `crates/hermes-simd-intrinsics/src/x86_64.rs`, `crates/hermes-simd-intrinsics/src/x86_64/avx512_tiling.rs`.
 - basis: 4cd0bdbf245b4264fe823e71ae53920c9c9cfe37; finding: non-gating F1 of the judge verdict on hermes#300.
 - Outcome: `hermes-simd-intrinsics` compiles on every target its `cfg` gates admit, or its gates admit only `x86_64`.
 - Acceptance: `cargo check -p hermes-simd-intrinsics --target i686-pc-windows-msvc` exits 0, or the `any(target_arch = "x86", target_arch = "x86_64")` gates at `x86_64.rs:3`, `:8` (the `_mm_sfence` call) and `:85` narrow to `x86_64` and the README states 32-bit x86 is unsupported.
 - Evidence at basis: the `avx512_unpack_dispatch!` macro names `eunomia::unsafe_intrinsics::avx512::*` in an `unsafe` call outside any arch gate (`avx512_tiling.rs:390-391`); eunomia exports `unsafe_intrinsics` only under `any(target_arch = "x86_64", target_arch = "aarch64")` (`eunomia` `lib.rs:51-52`); `x86_64.rs:8` calls `core::arch::x86_64::_mm_sfence` under the x86 gate. Base already failed there, so it is not a regression of hermes#300. The i686 build itself was not run.
-- Next step: run the `cargo check` above; if it fails for more than these sites, narrow the gates and record the supported target set.
+- Implementation: narrowed the intrinsics gates to x86-64 and recorded that target scope in the README. x86-64 Linux intrinsics and Windows facade test targets compiled locally. [PR #334](https://github.com/ryancinsight/hermes/pull/334)
 
 <a id="HERMES-AVX512-UNPACK-PROBE-COVERAGE"></a>
-## HERMES-AVX512-UNPACK-PROBE-COVERAGE — Probe every feature the AVX-512 unpackers need and cover the Bf4 wrapper [patch] — todo
+## HERMES-AVX512-UNPACK-PROBE-COVERAGE — Consolidate packed unpack dispatch and cover the Bf4 wrapper [0.10.4] — in review
 - priority: verification; milestone: M-fused-scaled-spmv; needs: none; scope: `crates/hermes-simd-intrinsics/src/x86_64/avx512_tiling.rs`, `crates/hermes-simd/tests/types_tests.rs`.
 - basis: 4cd0bdbf245b4264fe823e71ae53920c9c9cfe37; finding: non-gating F2 and F7 of the judge verdict on hermes#300.
 - Outcome: the runtime probe names the features its callee's `#[target_feature]` requires, and every `avx512_tiling::unpack_*` entry point has a caller or test.
 - Acceptance: the `bf8`, `bf4` and packed-`bf4` probes check `avx512f`, `avx512bw` and `avx512vl` (callee `target_feature` is `avx512f,avx512bw,avx512vl`), or a comment proves bw implies f at runtime; `avx512_tiling::unpack_bf4_to_bf16` is exercised by a value test alongside the existing calls at `types_tests.rs:1413`, `:1454`, `:1590`, or deleted with its re-export check.
 - Evidence at basis: probes read `avx512bw` and `avx512vl` only (`avx512_tiling.rs:405`, `:421`, `:437`); the implication holds statically (judge: `rustc --print cfg -C target-feature=+avx512bw` lists `avx512f`). `git grep -n 'avx512_tiling::unpack_bf4_to_bf16'` finds no caller; `types_tests.rs:1105` calls `eunomia::unpack_bf4_to_bf16`, not the wrapper.
-- Next step: add the f probe term and a Bf4 value test against the scalar unpacker.
+- Implementation: share BF4, BF8 and F4 dispatch across typed Eunomia conversions. Share signed INT4 scalar tails and widen the NEON loop to 16 input bytes. Hosted x86-64 runtime coverage remains open. [Sprint checklist](checklist.md#0104-packed-unpack-dispatch) · [PR #334](https://github.com/ryancinsight/hermes/pull/334)
 
 <a id="HERMES-CLIPPY-NO-DEFAULT-FEATURES"></a>
 ## HERMES-CLIPPY-NO-DEFAULT-FEATURES — Make `hermes-simd-intrinsics` clippy-clean without default features [patch] — todo
