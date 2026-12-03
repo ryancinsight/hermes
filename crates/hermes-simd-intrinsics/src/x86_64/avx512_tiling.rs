@@ -460,6 +460,7 @@ pub fn unpack_packed_f4_to_f32(packed: &[u8], unpacked: &mut [F32]) {
 #[cfg(test)]
 mod int8_tests {
     use super::*;
+    use alloc::vec::Vec;
 
     #[test]
     fn signed_tile_matches_wrapping_scalar_bitwise() {

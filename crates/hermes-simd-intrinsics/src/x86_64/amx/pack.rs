@@ -69,6 +69,7 @@ pub(crate) unsafe fn pack_rhs_panel<T: Copy, const GROUP: usize>(
 #[cfg(test)]
 mod tests {
     use super::pack_rhs_panel;
+    use alloc::vec::Vec;
 
     #[test]
     fn rhs_panel_groups_depth_values_by_output_column() {

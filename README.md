@@ -214,6 +214,11 @@ accumulating across depth in registers.
 | `mnemosyne-memory` (default) | Routes aligned vector allocation through Mnemosyne; topology queries belong to Themis |
 | `libnuma` | Enables Linux affinity and residency probes; Hermes does not expose topology query facades |
 
+With `default-features = false`, the facade and its runtime crates build with
+`core` and `alloc`. CPU dispatch uses compile-time features and scalar fallbacks.
+Owned buffers use the caller's global allocator unless `mnemosyne-memory` is
+enabled. Archive types and byte validation remain available in either mode.
+
 Sparse SpMV, register-blocked tiling, and the packed sub-byte kernels are
 unconditional parts of the library, not opt-in features.
 

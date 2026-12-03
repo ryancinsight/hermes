@@ -93,7 +93,7 @@ where
         let ptr =
             unsafe { core::alloc::GlobalAlloc::alloc(&mnemosyne::Mnemosyne, layout).cast::<T>() };
         #[cfg(not(feature = "mnemosyne-memory"))]
-        let ptr = unsafe { alloc(layout) as *mut T };
+        let ptr = unsafe { alloc(layout).cast::<T>() };
 
         if ptr.is_null() {
             alloc::alloc::handle_alloc_error(layout);
@@ -505,7 +505,7 @@ where
                 }
                 #[cfg(not(feature = "mnemosyne-memory"))]
                 unsafe {
-                    alloc(new_layout) as *mut T
+                    alloc(new_layout).cast::<T>()
                 }
             }
         } else {
@@ -527,8 +527,8 @@ where
                     .cast::<T>();
                     #[cfg(not(feature = "mnemosyne-memory"))]
                     let ptr =
-                        alloc::alloc::realloc(self.ptr as *mut u8, old_layout, new_layout.size())
-                            as *mut T;
+                        alloc::alloc::realloc(self.ptr.cast::<u8>(), old_layout, new_layout.size())
+                            .cast::<T>();
                     ptr
                 }
             }
@@ -591,7 +591,7 @@ impl<T, Align: Alignment> Drop for DeallocGuard<T, Align> {
                         layout,
                     );
                     #[cfg(not(feature = "mnemosyne-memory"))]
-                    dealloc(self.ptr as *mut u8, layout);
+                    dealloc(self.ptr.cast::<u8>(), layout);
                 }
             }
         }

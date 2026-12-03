@@ -2066,6 +2066,7 @@ fn test_numa_realloc_on_node_direct() {
     }
 }
 
+#[cfg(feature = "std")]
 #[test]
 fn test_numa_locality_caching_correctness_and_invalidation() {
     // The generation is process-global, while bare `cargo test` runs sibling

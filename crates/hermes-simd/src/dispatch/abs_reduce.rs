@@ -55,6 +55,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::super::{abs_max, abs_sum};
+    use alloc::vec::Vec;
 
     #[test]
     #[expect(

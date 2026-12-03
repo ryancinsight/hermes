@@ -79,6 +79,7 @@ pub fn bump_alloc_generation() {
 
 /// Returns the current global allocation generation counter.
 #[inline]
+#[must_use]
 pub fn get_alloc_generation() -> u64 {
     #[cfg(feature = "std")]
     {

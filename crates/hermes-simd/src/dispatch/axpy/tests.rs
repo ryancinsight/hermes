@@ -1,4 +1,5 @@
 use super::super::{axpy, axpy_mul, axpy_pair, axpy_rows, axpy_rows_batch};
+use alloc::{vec, vec::Vec};
 use eunomia::{F32, F64};
 use hermes_simd_core::view::SimdError;
 

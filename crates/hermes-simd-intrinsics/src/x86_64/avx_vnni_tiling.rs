@@ -188,6 +188,8 @@ impl TileMatrixMultiply<I8, I8, I32, AvxVnni, AvxVnni, 16, 16, 64> for AvxVnni {
 mod tests {
     use super::*;
     use crate::Scalar;
+    use alloc::{vec, vec::Vec};
+    use std::eprintln;
 
     /// Differential: the VNNI kernel must be bitwise-equal to the wrapping
     /// scalar reference on a full-range signed tile. Inputs cycle the whole

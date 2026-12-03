@@ -13,7 +13,7 @@ keywords = ["simd", "vectorization", "no-std", "zero-cost", "kernel"]
 
 [dependencies]
 eunomia = { workspace = true, features = ["rkyv"] }
-rkyv = { version = "0.8" }
+rkyv = { version = "0.8", default-features = false, features = ["alloc", "bytecheck"] }
 mnemosyne = { workspace = true, optional = true }
 themis = { workspace = true }
 
@@ -22,7 +22,7 @@ hermes-simd-intrinsics = { path = "../hermes-simd-intrinsics" }
 
 [features]
 default = ["std", "mnemosyne-memory"]
-std = ["eunomia/std", "themis/std"]
+std = ["eunomia/std", "rkyv/std", "themis/std"]
 mnemosyne-memory = ["dep:mnemosyne"]
 # Linux NUMA affinity and residency probes via libnuma (links -lnuma); off by default.
 libnuma = []

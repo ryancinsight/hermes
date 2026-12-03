@@ -163,13 +163,12 @@ item below carries `milestone: M-fused-scaled-spmv`.
 - Next step: add the f probe term and a Bf4 value test against the scalar unpacker.
 
 <a id="HERMES-CLIPPY-NO-DEFAULT-FEATURES"></a>
-## HERMES-CLIPPY-NO-DEFAULT-FEATURES — Make `hermes-simd-intrinsics` clippy-clean without default features [patch] — todo
-- priority: verification; milestone: M-fused-scaled-spmv; needs: none; scope: `crates/hermes-simd-intrinsics/src/x86_64/amx/session.rs`, the no-std test modules of `crates/hermes-simd-intrinsics`.
+## HERMES-CLIPPY-NO-DEFAULT-FEATURES — Isolate the minimal runtime feature graph [0.10.5] — in review
+- priority: verification; milestone: M-fused-scaled-spmv; needs: none; scope: core, intrinsics, types and facade feature forwarding, scalar fallbacks, and intrinsics test imports.
 - basis: 4cd0bdbf245b4264fe823e71ae53920c9c9cfe37; finding: non-gating F6 of the judge verdict on hermes#300, and its residual note.
-- Outcome: the `--no-default-features` lint floor holds for the library and its test targets.
-- Acceptance: `cargo clippy -p hermes-simd-intrinsics --no-default-features --all-targets -- -D warnings` exits 0; no `#[allow]` is added.
-- Evidence at basis: `session.rs:63` and `:156` end a `#[cfg(not(feature = "std"))]` block with `return Err(AmxSessionError::UnsupportedTarget);` (read), the reported `needless_return` sites. The judge reports the same command exiting 101 with 80 further errors from no-std test modules using `std`/`vec!` (for example `avx512_tiling.rs:470` in `int8_tests`); that count was not reproduced here.
-- Next step: drop the two `return`s, then gate or port the std-using test modules, and rerun the command.
+- Outcome: an external facade consumer with defaults disabled resolves neither the core `std` feature nor Mnemosyne. F16/F32/F64 scalar kernels share Eunomia FMA and square-root implementations, and archive support builds with `alloc` and `bytecheck`.
+- Acceptance: strict all-target intrinsics Clippy passes with defaults disabled. A bare-metal target builds the minimal facade. Native consumers can select either `std` or `mnemosyne-memory` independently, and both are active in the default build.
+- Evidence and remaining checks are in the [0.10.5 sprint checklist](checklist.md#0105-minimal-runtime-features).
 
 <a id="HERMES-BENCH-REPORT-TEST-ORACLES"></a>
 ## HERMES-BENCH-REPORT-TEST-ORACLES — Make the `ParamValue` ordering tests independent of the implementation and of NaN sign [patch] — todo

@@ -61,6 +61,7 @@ where
 #[cfg(test)]
 mod tests {
     use crate::dispatch::{gemv_transpose, gemv_transpose_strided};
+    use alloc::{vec, vec::Vec};
 
     /// Naive `y = Aᵀ·x` over a sub-matrix with row stride `lda`.
     fn reference(a: &[f64], x: &[f64], nrows: usize, ncols: usize, lda: usize) -> Vec<f64> {

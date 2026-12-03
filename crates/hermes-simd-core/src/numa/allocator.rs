@@ -67,7 +67,6 @@ impl NumaAllocator for MnemosyneNumaAllocator {
         }
         #[cfg(not(feature = "mnemosyne-memory"))]
         {
-            let _ = _node;
             alloc::alloc::dealloc(ptr, layout);
         }
     }

@@ -25,7 +25,7 @@ pub use frame::{Avx2FrameKernel, Avx2FrameScalar};
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 use crate::Avx2;
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-use eunomia::F16;
+use eunomia::{NumericElement, F16};
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 use hermes_simd_core::kernel::BackendKernel;
 
@@ -240,7 +240,7 @@ impl BackendKernel<F16> for Avx2 {
             // SAFETY: the probe confirms F16C and FMA; AVX is part of AVX2 support.
             return f16c::fmadd(a, b, c);
         }
-        core::array::from_fn(|i| F16::from_f32(a[i].to_f32().mul_add(b[i].to_f32(), c[i].to_f32())))
+        core::array::from_fn(|i| a[i].scalar_fmadd(b[i], c[i]))
     }
 
     #[inline(always)]
@@ -295,7 +295,7 @@ impl BackendKernel<F16> for Avx2 {
     ) -> Self::Vector {
         core::array::from_fn(|i| {
             if mask[i] {
-                F16::from_f32(a[i].to_f32().mul_add(b[i].to_f32(), c[i].to_f32()))
+                a[i].scalar_fmadd(b[i], c[i])
             } else {
                 c[i]
             }
@@ -415,6 +415,7 @@ impl BackendKernel<F16> for Avx2 {
 #[cfg(all(test, target_arch = "x86_64"))]
 mod tests {
     use super::*;
+    use std::eprintln;
 
     /// Adversarial 16-lane operand pair: subnormals, zero/negative-zero,
     /// max-normal (overflow candidates), min-subnormal (underflow candidates),
