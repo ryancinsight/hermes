@@ -259,6 +259,17 @@ where
     }
 }
 
+impl<T: Clone + Send + Sync, F: CowFormat, Arch: SimdArch> SparseCow<'_, T, Validated<F>, Arch> {
+    #[inline]
+    fn try_copy_storage<'source>(data: F::Storage<'source, T>) -> Result<Self, crate::SimdError>
+    where
+        F::Storage<'source, T>: SparseValidate,
+    {
+        let data = ValidatedData::new(data)?;
+        Ok(Self::Owned(Validated::<F>::to_owned_storage(&data)))
+    }
+}
+
 impl<T, F, Arch> SparseSpMv<T> for SparseCow<'_, T, F, Arch>
 where
     T: Scalar,
@@ -310,18 +321,18 @@ impl<T: Send + Sync + Clone, Arch: SimdArch> SparseCow<'_, T, Csr, Arch> {
         nrows: usize,
         ncols: usize,
     ) -> Self {
-        Self::Owned(OwnedCsr::new(
-            AlignedVec::from_slice_clone(values),
-            AlignedVec::from_slice(col_indices),
-            AlignedVec::from_slice(row_ptr),
+        Self::Owned(Csr::to_owned_storage(&CsrData::new(
+            values,
+            col_indices,
+            row_ptr,
             nrows,
             ncols,
-        ))
+        )))
     }
 }
 
 impl<T: Send + Sync + Clone, Arch: SimdArch> SparseCow<'_, T, Validated<Csr>, Arch> {
-    /// Build an owned validated CSR Cow from slices.
+    /// Build an owned validated CSR Cow, checking the slices before copying.
     ///
     /// # Errors
     /// Returns the CSR validation error if the sparse structure is malformed.
@@ -333,13 +344,7 @@ impl<T: Send + Sync + Clone, Arch: SimdArch> SparseCow<'_, T, Validated<Csr>, Ar
         nrows: usize,
         ncols: usize,
     ) -> Result<Self, crate::SimdError> {
-        Ok(Self::Owned(ValidatedData::new(OwnedCsr::new(
-            AlignedVec::from_slice_clone(values),
-            AlignedVec::from_slice(col_indices),
-            AlignedVec::from_slice(row_ptr),
-            nrows,
-            ncols,
-        ))?))
+        Self::try_copy_storage(CsrData::new(values, col_indices, row_ptr, nrows, ncols))
     }
 }
 
@@ -354,21 +359,21 @@ impl<T: Send + Sync + Clone, const C: usize, Arch: SimdArch> SparseCow<'_, T, Se
         nrows: usize,
         ncols: usize,
     ) -> Self {
-        Self::Owned(OwnedSellP::new(
-            AlignedVec::from_slice_clone(values),
-            AlignedVec::from_slice(col_indices),
-            AlignedVec::from_slice(slice_ptr),
-            AlignedVec::from_slice(slice_col_count),
+        Self::Owned(SellP::<C>::to_owned_storage(&SellPData::new(
+            values,
+            col_indices,
+            slice_ptr,
+            slice_col_count,
             nrows,
             ncols,
-        ))
+        )))
     }
 }
 
 impl<T: Send + Sync + Clone, const C: usize, Arch: SimdArch>
     SparseCow<'_, T, Validated<SellP<C>>, Arch>
 {
-    /// Build an owned validated SELL-p Cow from slices.
+    /// Build an owned validated SELL-p Cow, checking the slices before copying.
     ///
     /// # Errors
     /// Returns the SELL-p validation error if the sparse structure is malformed.
@@ -381,14 +386,14 @@ impl<T: Send + Sync + Clone, const C: usize, Arch: SimdArch>
         nrows: usize,
         ncols: usize,
     ) -> Result<Self, crate::SimdError> {
-        Ok(Self::Owned(ValidatedData::new(OwnedSellP::new(
-            AlignedVec::from_slice_clone(values),
-            AlignedVec::from_slice(col_indices),
-            AlignedVec::from_slice(slice_ptr),
-            AlignedVec::from_slice(slice_col_count),
+        Self::try_copy_storage(SellPData::new(
+            values,
+            col_indices,
+            slice_ptr,
+            slice_col_count,
             nrows,
             ncols,
-        ))?))
+        ))
     }
 }
 
@@ -405,13 +410,8 @@ impl<T: Send + Sync + Clone, const BM: usize, const BN: usize, Arch: SimdArch>
         nrows: usize,
         ncols: usize,
     ) -> Self {
-        Self::Owned(OwnedBlockedCoo::new(
-            AlignedVec::from_slice_clone(blocks),
-            AlignedVec::from_slice(block_row),
-            AlignedVec::from_slice(block_col),
-            nblocks,
-            nrows,
-            ncols,
+        Self::Owned(BlockedCoo::<BM, BN>::to_owned_storage(
+            &BlockedCooData::new(blocks, block_row, block_col, nblocks, nrows, ncols),
         ))
     }
 }
@@ -419,7 +419,7 @@ impl<T: Send + Sync + Clone, const BM: usize, const BN: usize, Arch: SimdArch>
 impl<T: Send + Sync + Clone, const BM: usize, const BN: usize, Arch: SimdArch>
     SparseCow<'_, T, Validated<BlockedCoo<BM, BN>>, Arch>
 {
-    /// Build an owned validated Blocked-COO Cow from slices.
+    /// Build an owned validated Blocked-COO Cow, checking the slices before copying.
     ///
     /// # Errors
     /// Returns the Blocked-COO validation error if the sparse structure is malformed.
@@ -432,14 +432,9 @@ impl<T: Send + Sync + Clone, const BM: usize, const BN: usize, Arch: SimdArch>
         nrows: usize,
         ncols: usize,
     ) -> Result<Self, crate::SimdError> {
-        Ok(Self::Owned(ValidatedData::new(OwnedBlockedCoo::new(
-            AlignedVec::from_slice_clone(blocks),
-            AlignedVec::from_slice(block_row),
-            AlignedVec::from_slice(block_col),
-            nblocks,
-            nrows,
-            ncols,
-        ))?))
+        Self::try_copy_storage(BlockedCooData::new(
+            blocks, block_row, block_col, nblocks, nrows, ncols,
+        ))
     }
 }
 
