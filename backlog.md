@@ -145,22 +145,22 @@ item below carries `milestone: M-fused-scaled-spmv`.
 - basis: 5b24c0e9e662cfb6c92d64d3187e1d3cf1639051.
 
 <a id="HERMES-AVX512-UNPACK-X86-32"></a>
-## HERMES-AVX512-UNPACK-X86-32 — Build the AVX-512 unpack dispatch on 32-bit x86 or exclude that target [patch] — todo
+## HERMES-AVX512-UNPACK-X86-32 — Limit x86 unpack dispatch to x86-64 [0.10.4] — in review
 - priority: verification; milestone: M-fused-scaled-spmv; needs: none; scope: `crates/hermes-simd-intrinsics/src/x86_64.rs`, `crates/hermes-simd-intrinsics/src/x86_64/avx512_tiling.rs`.
 - basis: 4cd0bdbf245b4264fe823e71ae53920c9c9cfe37; finding: non-gating F1 of the judge verdict on hermes#300.
 - Outcome: `hermes-simd-intrinsics` compiles on every target its `cfg` gates admit, or its gates admit only `x86_64`.
 - Acceptance: `cargo check -p hermes-simd-intrinsics --target i686-pc-windows-msvc` exits 0, or the `any(target_arch = "x86", target_arch = "x86_64")` gates at `x86_64.rs:3`, `:8` (the `_mm_sfence` call) and `:85` narrow to `x86_64` and the README states 32-bit x86 is unsupported.
 - Evidence at basis: the `avx512_unpack_dispatch!` macro names `eunomia::unsafe_intrinsics::avx512::*` in an `unsafe` call outside any arch gate (`avx512_tiling.rs:390-391`); eunomia exports `unsafe_intrinsics` only under `any(target_arch = "x86_64", target_arch = "aarch64")` (`eunomia` `lib.rs:51-52`); `x86_64.rs:8` calls `core::arch::x86_64::_mm_sfence` under the x86 gate. Base already failed there, so it is not a regression of hermes#300. The i686 build itself was not run.
-- Next step: run the `cargo check` above; if it fails for more than these sites, narrow the gates and record the supported target set.
+- Implementation: narrowed the intrinsics gates to x86-64 and recorded that target scope in the README. x86-64 Linux intrinsics and Windows facade test targets compiled locally. [PR #334](https://github.com/ryancinsight/hermes/pull/334)
 
 <a id="HERMES-AVX512-UNPACK-PROBE-COVERAGE"></a>
-## HERMES-AVX512-UNPACK-PROBE-COVERAGE — Probe every feature the AVX-512 unpackers need and cover the Bf4 wrapper [patch] — todo
+## HERMES-AVX512-UNPACK-PROBE-COVERAGE — Consolidate packed unpack dispatch and cover the Bf4 wrapper [0.10.4] — in review
 - priority: verification; milestone: M-fused-scaled-spmv; needs: none; scope: `crates/hermes-simd-intrinsics/src/x86_64/avx512_tiling.rs`, `crates/hermes-simd/tests/types_tests.rs`.
 - basis: 4cd0bdbf245b4264fe823e71ae53920c9c9cfe37; finding: non-gating F2 and F7 of the judge verdict on hermes#300.
 - Outcome: the runtime probe names the features its callee's `#[target_feature]` requires, and every `avx512_tiling::unpack_*` entry point has a caller or test.
 - Acceptance: the `bf8`, `bf4` and packed-`bf4` probes check `avx512f`, `avx512bw` and `avx512vl` (callee `target_feature` is `avx512f,avx512bw,avx512vl`), or a comment proves bw implies f at runtime; `avx512_tiling::unpack_bf4_to_bf16` is exercised by a value test alongside the existing calls at `types_tests.rs:1413`, `:1454`, `:1590`, or deleted with its re-export check.
 - Evidence at basis: probes read `avx512bw` and `avx512vl` only (`avx512_tiling.rs:405`, `:421`, `:437`); the implication holds statically (judge: `rustc --print cfg -C target-feature=+avx512bw` lists `avx512f`). `git grep -n 'avx512_tiling::unpack_bf4_to_bf16'` finds no caller; `types_tests.rs:1105` calls `eunomia::unpack_bf4_to_bf16`, not the wrapper.
-- Next step: add the f probe term and a Bf4 value test against the scalar unpacker.
+- Implementation: share BF4, BF8 and F4 dispatch across typed Eunomia conversions. Share signed INT4 scalar tails and widen the NEON loop to 16 input bytes. Hosted x86-64 runtime coverage remains open. [Sprint checklist](checklist.md#0104-packed-unpack-dispatch) · [PR #334](https://github.com/ryancinsight/hermes/pull/334)
 
 <a id="HERMES-CLIPPY-NO-DEFAULT-FEATURES"></a>
 ## HERMES-CLIPPY-NO-DEFAULT-FEATURES — Make `hermes-simd-intrinsics` clippy-clean without default features [patch] — todo
