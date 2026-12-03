@@ -28,17 +28,19 @@ impl ProcessorIndex {
     /// # Errors
     ///
     /// Returns [`ProcessorBindingError::UnsupportedPlatform`] when Hermes has
-    /// no exact-processor backend for the target.
+    /// no exact-processor backend for the target. Returns
+    /// [`ProcessorBindingError::Platform`] if the provider cannot report an ID.
     pub fn current() -> Result<Self, ProcessorBindingError> {
-        #[cfg(target_os = "windows")]
+        #[cfg(all(any(target_os = "windows", target_os = "linux"), not(miri)))]
         {
-            Ok(windows::current_processor())
+            themis::current_processor()
+                .map(Self::new)
+                .ok_or(ProcessorBindingError::Platform {
+                    operation: "query current processor",
+                    code: 0,
+                })
         }
-        #[cfg(target_os = "linux")]
-        {
-            linux::current_processor()
-        }
-        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+        #[cfg(not(all(any(target_os = "windows", target_os = "linux"), not(miri))))]
         {
             Err(ProcessorBindingError::UnsupportedPlatform)
         }
@@ -60,7 +62,7 @@ pub enum ProcessorBindingError {
     Platform {
         /// Platform operation that failed.
         operation: &'static str,
-        /// Operating-system error code captured at the failure site.
+        /// Operating-system error code, or zero when the provider supplies none.
         code: u32,
     },
 }
@@ -89,7 +91,8 @@ impl core::error::Error for ProcessorBindingError {}
 /// Thread-bound guard for exact logical-processor affinity.
 ///
 /// Construction binds the calling thread to one processor. Scope exit restores
-/// the complete prior affinity. The guard is neither `Send` nor `Sync` because
+/// the prior affinity reported by Themis. On Windows, a previously unbound
+/// thread spanning multiple processor groups reports only its primary group. The guard is neither `Send` nor `Sync` because
 /// moving it to another thread would restore affinity on the wrong thread.
 /// Use [`Self::restore`] when restoration failure must be observed explicitly;
 /// [`Drop`] is the panic-free unwind fallback.
@@ -103,10 +106,8 @@ impl core::error::Error for ProcessorBindingError {}
 #[must_use = "dropping the guard immediately restores the previous affinity"]
 pub struct ProcessorBinding {
     processor: ProcessorIndex,
-    #[cfg(target_os = "windows")]
-    previous: windows::GroupAffinity,
-    #[cfg(target_os = "linux")]
-    previous: linux::CpuSet,
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    previous: themis::ThreadAffinity,
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     active: bool,
     thread_bound: PhantomData<*mut ()>,
@@ -125,22 +126,34 @@ impl ProcessorBinding {
     /// has no backend, or [`ProcessorBindingError::Platform`] when the operating
     /// system rejects the query or bind operation.
     pub fn bind(processor: ProcessorIndex) -> Result<Self, ProcessorBindingError> {
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         {
-            let previous = windows::bind(processor)?;
+            use themis::{bind_current_thread_to, ThreadAffinity};
+
+            let requested = ThreadAffinity::from_processors([processor.get()])
+                .map_err(|error| binding_error(error, processor, "build processor affinity"))?;
+            // Keep Linux requests inside the calling thread's allowed set,
+            // including an enclosing guard's narrower mask.
+            #[cfg(target_os = "linux")]
+            {
+                let allowed = themis::current_thread_affinity().map_err(|error| {
+                    binding_error(error, processor, "query current thread affinity")
+                })?;
+                if !allowed.contains(processor.get()) {
+                    return Err(ProcessorBindingError::ProcessorUnavailable { processor });
+                }
+            }
+
+            let change = bind_current_thread_to(&requested)
+                .map_err(|error| binding_error(error, processor, "bind current thread"))?;
+            if change.effective() != &requested {
+                affinity::restore(change.previous())
+                    .map_err(|error| platform_error(error, "restore current thread"))?;
+                return Err(ProcessorBindingError::ProcessorUnavailable { processor });
+            }
             Ok(Self {
                 processor,
-                previous,
-                active: true,
-                thread_bound: PhantomData,
-            })
-        }
-        #[cfg(target_os = "linux")]
-        {
-            let previous = linux::bind(processor)?;
-            Ok(Self {
-                processor,
-                previous,
+                previous: change.previous().clone(),
                 active: true,
                 thread_bound: PhantomData,
             })
@@ -164,22 +177,15 @@ impl ProcessorBinding {
     ///
     /// # Errors
     ///
-    /// Returns [`ProcessorBindingError::Platform`] when Windows rejects the
-    /// saved group affinity. The guard remains active so the caller may retry;
+    /// Returns [`ProcessorBindingError::Platform`] when the platform rejects
+    /// or narrows the saved affinity. The guard remains active so the caller may retry;
     /// [`Drop`] also makes one final panic-free restoration attempt.
     pub fn restore(&mut self) -> Result<(), ProcessorBindingError> {
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         {
             if self.active {
-                windows::restore(&self.previous)?;
-                self.active = false;
-            }
-            Ok(())
-        }
-        #[cfg(target_os = "linux")]
-        {
-            if self.active {
-                linux::restore(&self.previous)?;
+                affinity::restore(&self.previous)
+                    .map_err(|error| platform_error(error, "restore current thread"))?;
                 self.active = false;
             }
             Ok(())
@@ -191,163 +197,104 @@ impl ProcessorBinding {
     }
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+use super::affinity;
+
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 impl Drop for ProcessorBinding {
     fn drop(&mut self) {
-        if self.active {
-            windows::restore_on_drop(&self.previous);
-            self.active = false;
-        }
+        let _ = self.restore();
     }
 }
 
-#[cfg(target_os = "linux")]
-impl Drop for ProcessorBinding {
-    fn drop(&mut self) {
-        if self.active {
-            linux::restore_on_drop(&self.previous);
-            self.active = false;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn binding_error(
+    error: themis::BindError,
+    processor: ProcessorIndex,
+    operation: &'static str,
+) -> ProcessorBindingError {
+    match error {
+        themis::BindError::OutOfRange { .. } | themis::BindError::NoActiveProcessor => {
+            ProcessorBindingError::ProcessorUnavailable { processor }
         }
+        other => platform_error(other, operation),
     }
 }
 
-#[cfg(target_os = "windows")]
-mod windows;
-
-#[cfg(target_os = "linux")]
-mod linux;
-
-#[cfg(all(test, target_os = "linux"))]
-mod linux_processor_tests {
-    use super::{linux, ProcessorBinding, ProcessorBindingError, ProcessorIndex};
-
-    #[test]
-    #[cfg_attr(
-        miri,
-        ignore = "sched_* are foreign scheduler calls miri cannot execute"
-    )]
-    fn exact_binding_reports_processor_and_restores_on_drop() {
-        let before = linux::thread_affinity().expect("current affinity must be queryable");
-        let processor = ProcessorIndex::current().expect("Linux supports processor queries");
-        {
-            let binding =
-                ProcessorBinding::bind(processor).expect("current processor must be bindable");
-            assert_eq!(binding.processor(), processor);
-            std::thread::yield_now();
-            assert_eq!(ProcessorIndex::current(), Ok(processor));
-            let exact = linux::thread_affinity().expect("bound affinity must be queryable");
-            assert!(exact.contains(processor.get()));
-            assert!(
-                (0..1024u32).filter(|&p| exact.contains(p)).count() == 1,
-                "the bound set must hold exactly the requested processor"
-            );
-        }
-        assert_eq!(
-            linux::thread_affinity().expect("restored affinity must be queryable"),
-            before
-        );
-    }
-
-    #[test]
-    #[cfg_attr(
-        miri,
-        ignore = "sched_* are foreign scheduler calls miri cannot execute"
-    )]
-    fn explicit_restore_is_observable_and_idempotent() {
-        let before = linux::thread_affinity().expect("current affinity must be queryable");
-        let processor = ProcessorIndex::current().expect("Linux supports processor queries");
-        let mut binding =
-            ProcessorBinding::bind(processor).expect("current processor must be bindable");
-        binding.restore().expect("saved affinity must restore");
-        assert_eq!(
-            linux::thread_affinity().expect("restored affinity must be queryable"),
-            before
-        );
-        binding
-            .restore()
-            .expect("restoring an inactive guard must be a no-op");
-    }
-
-    #[test]
-    #[cfg_attr(
-        miri,
-        ignore = "sched_* are foreign scheduler calls miri cannot execute"
-    )]
-    fn unavailable_processor_rejects_before_affinity_mutation() {
-        let before = linux::thread_affinity().expect("current affinity must be queryable");
-        let processor = ProcessorIndex::new(u32::MAX);
-        assert!(matches!(
-            ProcessorBinding::bind(processor),
-            Err(ProcessorBindingError::ProcessorUnavailable { processor: rejected })
-                if rejected == processor
-        ));
-        assert_eq!(
-            linux::thread_affinity().expect("unchanged affinity must be queryable"),
-            before
-        );
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn platform_error(error: themis::BindError, operation: &'static str) -> ProcessorBindingError {
+    match error {
+        themis::BindError::Unsupported => ProcessorBindingError::UnsupportedPlatform,
+        themis::BindError::Os { code } => ProcessorBindingError::Platform {
+            operation,
+            code: u32::from_ne_bytes(code.to_ne_bytes()),
+        },
+        _ => ProcessorBindingError::Platform { operation, code: 0 },
     }
 }
 
-#[cfg(all(test, target_os = "windows"))]
+#[cfg(all(test, any(target_os = "windows", target_os = "linux"), not(miri)))]
 mod processor_tests {
-    use super::{windows, ProcessorBinding, ProcessorBindingError, ProcessorIndex};
+    use super::{ProcessorBinding, ProcessorBindingError, ProcessorIndex};
+    use themis::{current_thread_affinity, ThreadAffinity};
 
     #[test]
     fn exact_binding_reports_processor_and_restores_on_drop() {
-        let before = windows::thread_affinity().expect("current affinity must be queryable");
-        let processor = ProcessorIndex::current().expect("Windows supports processor queries");
-
+        let before = current_thread_affinity().expect("current affinity is queryable");
+        let processor = ProcessorIndex::current().expect("the platform reports the processor");
         {
-            let binding =
-                ProcessorBinding::bind(processor).expect("current processor must be bindable");
+            let binding = ProcessorBinding::bind(processor).expect("current processor is bindable");
+            let expected = ThreadAffinity::from_processors([processor.get()]).unwrap();
             assert_eq!(binding.processor(), processor);
             std::thread::yield_now();
             assert_eq!(ProcessorIndex::current(), Ok(processor));
-
-            let exact = windows::thread_affinity().expect("bound affinity must be queryable");
-            let expected = themis::ProcessorGroupAffinity::from_processor(processor.get())
-                .expect("a live Windows processor has a native affinity mask");
-            assert_eq!(exact.group, expected.group());
-            assert_eq!(exact.mask, expected.mask());
+            assert_eq!(current_thread_affinity(), Ok(expected));
         }
-
-        assert_eq!(
-            windows::thread_affinity().expect("restored affinity must be queryable"),
-            before
-        );
+        assert_eq!(current_thread_affinity(), Ok(before));
     }
 
     #[test]
     fn explicit_restore_is_observable_and_idempotent() {
-        let before = windows::thread_affinity().expect("current affinity must be queryable");
-        let processor = ProcessorIndex::current().expect("Windows supports processor queries");
-        let mut binding =
-            ProcessorBinding::bind(processor).expect("current processor must be bindable");
-
+        let before = current_thread_affinity().expect("current affinity is queryable");
+        let processor = ProcessorIndex::current().expect("the platform reports the processor");
+        let mut binding = ProcessorBinding::bind(processor).expect("current processor is bindable");
         binding.restore().expect("saved affinity must restore");
-        assert_eq!(
-            windows::thread_affinity().expect("restored affinity must be queryable"),
-            before
-        );
+        assert_eq!(current_thread_affinity(), Ok(before));
         binding
             .restore()
-            .expect("restoring an inactive guard must be a no-op");
+            .expect("an inactive guard restores as a no-op");
     }
 
     #[test]
     fn unavailable_processor_rejects_before_affinity_mutation() {
-        let before = windows::thread_affinity().expect("current affinity must be queryable");
+        let before = current_thread_affinity().expect("current affinity is queryable");
         let processor = ProcessorIndex::new(u32::MAX);
-
         assert!(matches!(
             ProcessorBinding::bind(processor),
             Err(ProcessorBindingError::ProcessorUnavailable { processor: rejected })
                 if rejected == processor
         ));
-        assert_eq!(
-            windows::thread_affinity().expect("unchanged affinity must be queryable"),
-            before
-        );
+        assert_eq!(current_thread_affinity(), Ok(before));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn nested_binding_cannot_widen_the_calling_thread_mask() {
+        let before = current_thread_affinity().expect("current affinity is queryable");
+        let processor = ProcessorIndex::current().expect("the platform reports the processor");
+        let Some(other) = before.processors().find(|id| *id != processor.get()) else {
+            return;
+        };
+        let other = ProcessorIndex::new(other);
+
+        let _binding = ProcessorBinding::bind(processor).expect("current processor is bindable");
+        assert!(matches!(
+            ProcessorBinding::bind(other),
+            Err(ProcessorBindingError::ProcessorUnavailable { processor: rejected })
+                if rejected == other
+        ));
+        let expected = ThreadAffinity::from_processors([processor.get()]).unwrap();
+        assert_eq!(current_thread_affinity(), Ok(expected));
     }
 }
 

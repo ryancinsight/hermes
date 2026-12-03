@@ -132,17 +132,13 @@ item below carries `milestone: M-fused-scaled-spmv`.
 - Next step: close the rescue item after the [0.10.7 hosted checks](checklist.md#0107-benchmark-report-and-dense-test-split) pass.
 
 <a id="HERMES-NUMA-BINDING-ON-THEMIS-2026-09-29"></a>
-## HERMES-NUMA-BINDING-ON-THEMIS-2026-09-29 — Run the affinity guards on the Themis set binding [minor] — todo
+## HERMES-NUMA-BINDING-ON-THEMIS-2026-09-29 — Delegate affinity to Themis 0.11.6 [minor] — in review
 
-- Outcome: hermes guards and `ProcessorIndex::current` run on themis's set binding (`bind_current_thread_to`, `current_thread_affinity`; themis ADR 0006 rev. 2026-11-13) and hermes declares no affinity FFI of its own.
-- Oracle: `git grep -nE 'ThreadGroupAffinity|sched_(set|get)|GetCurrentProcessorNumber|GetActiveProcessor' -- '*.rs'` is empty (27 hits at basis) and `cargo check -p hermes-simd-core --no-default-features` passes on x86_64-unknown-linux-gnu and x86_64-pc-windows-msvc (compile only; tests still link `std`);
-  `numa::processor` and `numa::binding` tests assert bound and restored affinity by value against `current_thread_affinity()`; `binding_tests::themis_refusal_yields_unbound` feeds group 65 535 to the Windows group-bind seam and gets `Unbound`; ADR 021 (option 2 revised) and ADR 010 name `bind_current_thread_to`.
-- Non-goals: libnuma `numa_bind`, `numa/locality.rs`; moirai's `NoActiveProcessor` arm.
-- priority: tightening; milestone: M-fused-scaled-spmv; needs: [Themis allocation-free binding with defaults disabled](https://github.com/ryancinsight/themis/pull/162), published in a compatible `themis-topology` package.
-- scope: `crates/hermes-simd-core/src/numa/`, `Cargo.toml`, `Cargo.lock`, `docs/adr/010-numa-memory-layout.md`, `docs/adr/021-exact-processor-binding.md`.
-- Next step: qualify a published Themis release that exports the affinity API without `std`. The Git pin already contains set binding under `std`, while the published 0.11.5 source lacks it. Update the dependency floor and lock together before moving the guards, so packaged and minimal Hermes consumers can both compile.
-- Link: moved from the themis board by its filing sweep; themis ADR 0006 cites this ID.
-- basis: 5b24c0e9e662cfb6c92d64d3187e1d3cf1639051.
+- Outcome: exact processor binding and the Windows NUMA guard use the published Themis affinity API. Preserve Linux nested confinement, Windows effective group coverage, typed refusal, and allocation-free restoration.
+- Acceptance: the hosted Linux and Windows tests assert the applied and restored processor sets by value. Core compiles without default features on both targets. Hermes owns no platform processor-affinity FFI.
+- The optional Linux libnuma node mask and page residency remain separate.
+- Provider: `themis-topology` 0.11.6, published from [Themis #163](https://github.com/ryancinsight/themis/pull/163).
+- Evidence and hosted checks are in the [affinity migration checklist](checklist.md#shared-themis-affinity).
 
 <a id="hermes-numa-reallocation"></a>
 ## HERMES-NUMA-REALLOCATION — Reuse same-alignment NUMA allocations [0.10.6] — in review
