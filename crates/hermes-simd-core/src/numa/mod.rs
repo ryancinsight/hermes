@@ -4,7 +4,7 @@
 //! guards. Topology discovery belongs to `themis`; allocation routing belongs to
 //! `mnemosyne`.
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 mod affinity;
 /// NUMA-associated memory allocators.
 pub mod allocator;

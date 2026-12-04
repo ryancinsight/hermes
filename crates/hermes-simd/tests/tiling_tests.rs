@@ -3,6 +3,7 @@
     reason = "Tiling tests compare exact manufactured matrix values"
 )]
 
+#[cfg(feature = "mnemosyne-memory")]
 use hermes_simd::*;
 
 #[cfg(feature = "mnemosyne-memory")]

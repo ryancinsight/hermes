@@ -36,6 +36,9 @@
 )]
 extern crate alloc;
 
+#[cfg(all(test, not(feature = "std")))]
+extern crate std;
+
 // `#[runtime_dispatch]` emits absolute paths to the architecture markers
 // (`hermes_simd_intrinsics::Avx512`, …). This alias lets an expansion inside
 // this crate resolve those paths to the crate itself.
@@ -263,7 +266,10 @@ macro_rules! impl_emulated_kernel {
 pub mod aarch64;
 pub mod bitboard;
 pub mod scalar;
+mod unpack;
 pub mod x86_64;
+
+pub use unpack::unpack_int4;
 
 // Re-export SVE marker at crate root for ergonomic access.
 pub use aarch64::sve::SveArch;
@@ -307,14 +313,14 @@ pub fn has_avx512_bf16() -> bool {
     }
 }
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(target_arch = "x86_64")]
 pub use x86_64::amx::{AmxBatchSession, AmxBf16, AmxConfig, AmxInt8, AmxSession, AmxSessionError};
 
 /// AMX capability SSOT: the CPUID / `XCR0` / OS-permission chain that decides
 /// whether tile instructions may execute in this process. See
 /// [`x86_64::amx::probe`] for what each platform checks and why CPUID alone is
 /// unsound.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(target_arch = "x86_64")]
 pub use x86_64::amx::{has_amx_bf16, has_amx_int8, has_amx_tile};
 
 // ---------------------------------------------------------------------------
@@ -325,15 +331,15 @@ pub use x86_64::amx::{has_amx_bf16, has_amx_int8, has_amx_tile};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Scalar;
 
-/// `x86/x86_64` AVX2 instruction set architecture marker.
+/// `x86_64` AVX2 instruction set architecture marker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Avx2;
 
-/// `x86/x86_64` AVX-512F instruction set architecture marker.
+/// `x86_64` AVX-512F instruction set architecture marker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Avx512;
 
-/// `x86/x86_64` AVX-VNNI (256-bit VEX-encoded VNNI) instruction set marker.
+/// `x86_64` AVX-VNNI (256-bit VEX-encoded VNNI) instruction set marker.
 ///
 /// Distinct from [`Avx512`]: AVX-VNNI provides `vpdpbusd`/`vpdpwssd` on 256-bit
 /// YMM registers without requiring AVX-512, so it accelerates integer dot/GEMM
@@ -372,15 +378,15 @@ impl SimdArch for Avx2 {
 
     #[inline]
     fn is_runtime_supported() -> bool {
-        #[cfg(all(any(target_arch = "x86", target_arch = "x86_64"), feature = "std"))]
+        #[cfg(all(target_arch = "x86_64", feature = "std"))]
         {
             std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma")
         }
-        #[cfg(all(any(target_arch = "x86", target_arch = "x86_64"), not(feature = "std")))]
+        #[cfg(all(target_arch = "x86_64", not(feature = "std")))]
         {
             cfg!(target_feature = "avx2") && cfg!(target_feature = "fma")
         }
-        #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+        #[cfg(not(target_arch = "x86_64"))]
         {
             false
         }
@@ -395,15 +401,15 @@ impl SimdArch for Avx512 {
 
     #[inline]
     fn is_runtime_supported() -> bool {
-        #[cfg(all(any(target_arch = "x86", target_arch = "x86_64"), feature = "std"))]
+        #[cfg(all(target_arch = "x86_64", feature = "std"))]
         {
             std::is_x86_feature_detected!("avx512f")
         }
-        #[cfg(all(any(target_arch = "x86", target_arch = "x86_64"), not(feature = "std")))]
+        #[cfg(all(target_arch = "x86_64", not(feature = "std")))]
         {
             cfg!(target_feature = "avx512f")
         }
-        #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+        #[cfg(not(target_arch = "x86_64"))]
         {
             false
         }
@@ -419,15 +425,15 @@ impl SimdArch for AvxVnni {
 
     #[inline]
     fn is_runtime_supported() -> bool {
-        #[cfg(all(any(target_arch = "x86", target_arch = "x86_64"), feature = "std"))]
+        #[cfg(all(target_arch = "x86_64", feature = "std"))]
         {
             std::is_x86_feature_detected!("avxvnni")
         }
-        #[cfg(all(any(target_arch = "x86", target_arch = "x86_64"), not(feature = "std")))]
+        #[cfg(all(target_arch = "x86_64", not(feature = "std")))]
         {
             false
         }
-        #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+        #[cfg(not(target_arch = "x86_64"))]
         {
             false
         }

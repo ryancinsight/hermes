@@ -170,7 +170,7 @@ pub trait SimdOps: ScalarTrait + private::Sealed {
     fn spmv_csr(data: ValidatedData<CsrData<'_, Self>>, x: &[Self], y: &mut [Self]);
     /// Computes fused scaled sparse `SpMV` using CSR: `y += alpha * A * x`.
     ///
-    /// The contract is that of [`SparseScaledSpMv`](crate::SparseScaledSpMv).
+    /// The contract is that of [`SparseScaledSpMv::spmv_scaled`](crate::SparseScaledSpMv::spmv_scaled).
     ///
     /// # Panics
     /// Panics if `x.len() < ncols` or `y.len() < nrows` (also for a zero
@@ -186,7 +186,7 @@ pub trait SimdOps: ScalarTrait + private::Sealed {
     ///
     /// let (values, columns, row_ptr) = ([2.0f32, 3.0], [0i32, 1], [0i32, 2]);
     /// let csr = CsrData::new(&values[..], &columns[..], &row_ptr[..], 1, 2);
-    /// let data = ValidatedData::new(csr).expect("a valid CSR matrix");
+    /// let data = ValidatedData::new(csr).expect("invariant: the fixture is valid CSR");
     /// let mut y = [1.0f32];
     /// f32::spmv_scaled_csr(data, 2.0, &[10.0, 100.0], &mut y);
     /// assert_eq!(y, [641.0]); // 1 + 2 * (2 * 10 + 3 * 100)

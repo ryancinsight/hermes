@@ -1,15 +1,80 @@
 # Backlog — hermes-simd
 
+[Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
+
+
 <a id="hermes-stable-qualification"></a>
-## HERMES-STABLE-QUALIFICATION — hermes stable-release qualification [patch] — todo
-- priority: verification; milestone: M-fused-scaled-spmv; basis: `3e382ba2524a`.
-- Outcome: Qualify runtime-dispatched scaled CSR accumulation. Follow the [release scope](docs/adr/026-release-scope.md) and `M-fused-scaled-spmv`. Planning targets for `hermes-simd` are 0.10.1 if a dispatch repair is needed, then 1.0.0-beta.1 and the 1.0.0 freeze. Verification alone can advance the current version.
-- Acceptance and sequence: [stable-release checklist](checklist.md#stable-release-checklist).
+## HERMES-STABLE-QUALIFICATION — Qualify Hermes through v1.0.0 [patch] — todo
+- priority: verification; milestone: M-fused-scaled-spmv; basis: [Hermes main at review](https://github.com/ryancinsight/hermes/tree/897303871b17a22c52560749b13dddffdaa65df0).
+- Outcome: qualify the delivered [ADR 026 surface](docs/adr/026-release-scope.md) and its installed consumers. The [release checklist](checklist.md#stable-release-checklist) records execution evidence for each version.
+- Baseline: four runtime libraries are published at `0.10.0` from [#307](https://github.com/ryancinsight/hermes/pull/307), and `hermes-simd-macros` is published at `0.9.0`. Main still declares those versions. [#321](https://github.com/ryancinsight/hermes/pull/321) landed the CSR integer overflow contract and site-isolating witnesses. [#324](https://github.com/ryancinsight/hermes/pull/324) landed the complex dispatch/FMA work. Both are inputs to qualification. [CI at the reviewed source](https://github.com/ryancinsight/hermes/actions/runs/46820743144) passed. Sprint checks below require evidence for their own candidates.
+
+### Crate ownership and release order
+
+| Crate | Current version | Subsystem to qualify for v1.0.0 |
+| --- | --- | --- |
+| `hermes-simd-core` | 0.10.0 | Kernel traits and views, layout and tails, CSR and other sparse formats, integer behavior, COW/allocator and affinity contracts |
+| `hermes-simd-intrinsics` | 0.10.0 | Backend probes and fallback, unpacking, x86 and AArch64 dispatch, raw intrinsic preconditions |
+| `hermes-simd-types` | 0.10.0 | `PreferredArch`, register/mask aliases, lane counts and Eunomia scalar/re-export identity |
+| `hermes-simd` | 0.10.0 | Public dispatch, `SimdOps`, exact-lane entry, scaled CSR, feature forwarding and consumer compatibility |
+| `hermes-simd-macros` | 0.9.0 | `runtime_dispatch` and `SparseData` expansion, diagnostics and use from a fresh external crate |
+| `hermes-simd-examples` | 0.10.0 workspace | Private member. Exercise `scaled_spmv` and the other examples against the candidate facade. |
+| `hermes-simd-benches` | 0.10.0 workspace | Private member. Maintain regression controls, allocation counts and UTC/report ordering fixtures. |
+
+Core and macros are independent normal-dependency roots. Publish in dependency
+order: macros and core, intrinsics, types, facade. The private members inherit
+the workspace version and supply evidence at each applicable checkpoint.
+
+### Patch sprint ladder
+
+Read each row as a sprint in order. Publish a patch when the accepted diff
+requires a release. Evidence-only rows can close on the current version with
+the exact revision recorded. Before tagging, reconcile unused target numbers
+with the next available patch and keep the sprint results traceable. Split
+unfinished work into `0.10.10`, `0.10.11`, and later sprints as needed. A
+confirmed compatibility break goes into `0.11.0` with a consumer migration
+note and a fresh baseline. Carry remaining gates through `0.11.1` onward,
+through `.9+` as needed. Reapply that rule if another minor is justified.
+
+| Target | Crates and sprint outcome | Exit evidence |
+| --- | --- | --- |
+| **0.10.1** | Core, facade, examples. Re-establish the scaled CSR baseline and triage any dispatch or validation discrepancy. | Replay the four named milestone exits. Assert selected backend and scalar agreement on f32/f64, nonzero initial y, vector-width tails, interior empty rows, zero scale and validation before mutation. Reuse the landed CSR overflow witnesses. |
+| **0.10.2** | Core, facade. Close [SpMV doc residuals](#HERMES-SPMV-DOC-RESIDUALS), [scaled doctests](#HERMES-SPMV-SCALED-DOCTESTS) and [forward error](#HERMES-SPMV-ERROR-BOUND). Track [dot oracle PR #327](https://github.com/ryancinsight/hermes/pull/327) separately. | Scaled CSR uses a reduction-aware error bound against a widened or higher-precision reference, with cancellation and ragged rows. Both public doctests execute. The dense dot property has a reviewed error oracle of its own. |
+| **0.10.3** | Core, facade. Close [non-CSR integer overflow](#HERMES-SPMV-OTHER-FORMAT-OVERFLOW) and then the [sparse file split](#HERMES-SPLIT-OVERSIZE-SPARSE-FILES). | SELL-p, blocked COO and dense-with-mask each have exact controls and site-specific overflow witnesses with a mutant table. Compare test discovery and retain the three exact milestone test names. |
+| **0.10.4** | Intrinsics, types, facade. Resolve [i686 target scope](#HERMES-AVX512-UNPACK-X86-32) and [unpack probe coverage](#HERMES-AVX512-UNPACK-PROBE-COVERAGE). | Exercise Bf4/Bf8/INT4 values against scalar unpacking. Check each std/no-std feature predicate against the callee requirements, with unsupported paths exercising fallback. Compile i686 or record the supported-target decision and classify any removed contract. |
+| **0.10.5** | Core, intrinsics, types, facade. Close [minimal-feature lint](#HERMES-CLIPPY-NO-DEFAULT-FEATURES) and prove the feature graph from outside the workspace. | A clean registry fixture with facade defaults disabled still activates core `std` and `mnemosyne-memory` through intrinsics. Rerun `cargo tree -e features -i hermes-simd-core` on the candidate. Verify intended `std` and allocator combinations, including a genuinely minimal target build. Run the claimed Rust 1.95 MSRV separately from the 1.97.0 CI pin. |
+| **0.10.6** | Core, facade, benches. Reconcile provider sources and run the [Themis affinity follow-up](#HERMES-NUMA-BINDING-ON-THEMIS-2026-09-29). | One Eunomia identity across provider and consumers. Check Mnemosyne allocation/deallocation, alignment and fallback under both allocator configurations. Check Themis bind/restore/refusal on the declared platforms. Check UTC rendering with the selected Horae provider. Record the standalone lock and normalized package graph. |
+| **0.10.7** | Core, intrinsics, facade, benches. Close or prove superseded the [rescue queue](#HERMES-RESCUE-QUEUE) and [bench report oracles](#HERMES-BENCH-REPORT-TEST-ORACLES). | Account for every rescue hunk. At matching settings, compare sparse, complex and lane throughput plus warmed allocations against a fixed baseline. Record exercised ISA, input sizes, toolchain, repetitions and existing budgets. Verify report ordering with independent expected values. |
+| **0.10.8** | All runtime libraries and examples. Rehearse Atlas integration with exact candidate artifacts. Bridge Leto-style unsigned CSR through the shared signed Hermes kernels. | Leto uses validated borrowed CSR for f32/f64 on native and fallback paths. Apollo checks representative transform results and dispatch. Coeus checks CPU operations and scalar identity. CFDrs, Kwavers and Metis each build and run an affected declared consumer path. Record each consumer revision, features, resolved source/version and value witness. |
+| **0.10.9** | All members. Rehearse public compatibility and package installation. Close release-blocking findings and inventory remaining work. | Compare public APIs and features against published baselines, review direct and re-exported APIs, and verify all archives in dependency order from a standalone build. Check the release workflow's SemVer and package selection. Compile a clean external consumer and run the example, doctests and book checks. Run Atlas conformance and record disposition of unresolved release findings. |
+| **0.10.10+** | Affected members. Continue one independently verifiable change or qualification slice per patch. | Every added row identifies a finding, owning crate, predecessor and exact-revision exit. Rerun affected consumer and package checks before opening beta. |
+
+Run the macro track alongside the runtime track. **0.9.1** is the first
+macro patch if expansion, diagnostics or packaging needs a compatible fix.
+Use **0.9.2 onward** for discovered follow-ups, with **0.9.9+** available when
+needed. The macro baseline remains **0.9.0** while only evidence changes.
+Record its SemVer review and external expansion fixtures by the runtime
+0.10.9 checkpoint. Verify that generated paths resolve with the documented
+dependencies, including architecture markers used by `runtime_dispatch`. Move the
+macro package and internal requirements into the joint v1 cohort at beta.
+
+### v1.0.0 promotion
+
+| Target | Exit evidence |
+| --- | --- |
+| **1.0.0-beta.1** | Freeze ADR 026 API, features, scalar identity, MSRV and target support across all five libraries. Package the cohort with exact prerelease dependency selection for rehearsal, including macros. Run the milestone, fresh consumer and Atlas handoff checks against those archives. Resolve or file remaining compatible fixes. |
+| **1.0.0-beta.2+ / 1.0.0-rc.1** | Increment beta for compatible fixes that require a new candidate. At RC, repeat all required qualification checks on its exact source and artifacts. Record differential, property, performance, required CI and independent review evidence. Use native x86-64/AVX2 and AArch64/NEON for native claims, SDE for AVX-512 semantics, and ADR 026 for the scope of SVE and AMX claims. |
+| **1.0.0-rc.2+ / 1.0.0** | Requalify each replacement RC. Before the stable merge, inspect the standalone lock, selected cohort, package dry runs and SemVer outcome. After the authorized release, match all five tags and registry checksums to source, run a fresh registry consumer at 1.0.0 and record the Atlas pin and consumer acceptance evidence. |
+
+Keep [the changelog generator](#HERMES-CHANGELOG-GENERATOR) tied to the Atlas
+decision and publish complete release notes through the available release
+process. [Checklist folding](#HERMES-CHECKLIST-FOLD) can follow its existing
+evidence migration plan after these sprint checks have a durable home.
 
 ## Milestone ladder
 
-Scope and non-goals: [ADR 026](docs/adr/026-release-scope.md). Every open
-item below carries `milestone: M-fused-scaled-spmv`.
+The [release scope](docs/adr/026-release-scope.md) defines the milestone.
+The version ladder above schedules its qualification and the supporting crate work.
 
 <a id="M-fused-scaled-spmv"></a>
 ## M-fused-scaled-spmv — Accumulate a scaled sparse product in one pass
@@ -22,8 +87,7 @@ item below carries `milestone: M-fused-scaled-spmv`.
 - exit: accumulate a scaled f64 CSR product: `cargo nextest run -p hermes-simd --no-tests=fail -E 'binary_id(=hermes-simd::sparse_tests) & test(=test_spmv_scaled_csr_matches_scalar_reference_f64)'`.
 - exit: leave `y` unchanged at zero alpha: `cargo nextest run -p hermes-simd --no-tests=fail -E 'binary_id(=hermes-simd::sparse_tests) & test(=test_spmv_scaled_csr_zero_alpha_leaves_y_unchanged)'`.
 - exit: run a scaled SpMV example that asserts its own result: `cargo run -p hermes-simd-examples --example scaled_spmv`.
-- None of the three tests or the example exists at
-  `632269e6f45c0212b67ac6c1f3cbb6814fd207fb`.
+- Source status: all three tests and the example are present on the reviewed default branch. Rerun all four on each release candidate.
 - standing: no open `correctness` item; the conformance scan's installed-state
   assertions pass; the SemVer gate, the publish dry run, and the README,
   example and book builds pass.
@@ -75,10 +139,10 @@ item below carries `milestone: M-fused-scaled-spmv`.
 ## HERMES-SPLIT-OVERSIZE-SPARSE-FILES — Bring `dispatch/ops.rs` and `sparse_tests.rs` under 500 lines [patch] — todo
 - priority: tightening; milestone: M-fused-scaled-spmv; needs: HERMES-SPMV-ERROR-BOUND, HERMES-SPMV-SCALED-DOCTESTS, HERMES-SPMV-DOC-RESIDUALS; scope: `crates/hermes-simd/src/dispatch/ops.rs`, `crates/hermes-simd/tests/sparse_tests.rs`.
 - basis: cd0dabd38e1fe02b793782794f8ecdd94a95b9eb; finding: non-gating F14 of the judge verdict on hermes#291.
-- Outcome: `dispatch/ops.rs` (591 lines) and `sparse_tests.rs` (1784) each
+- Outcome: `dispatch/ops.rs` (591 lines) and `sparse_tests.rs` (1757) each
   split into concern-named leaf modules of at most 500 lines; no behavior or
   public path changes.
-- Acceptance: `wc -l` of every resulting file is at most 500 (591 and 1784
+- Acceptance: `wc -l` of every resulting file is at most 500 (591 and 1757
   today), and the leaf names (last `::` segment) of
   `cargo nextest list -p hermes-simd -E 'binary_id(=hermes-simd::sparse_tests)'`
   are the same set before and after, with every `test_spmv_scaled_csr_*` test
@@ -112,7 +176,7 @@ item below carries `milestone: M-fused-scaled-spmv`.
   path to scope, convert the sections and add the check.
 
 <a id="HERMES-RESCUE-QUEUE"></a>
-## HERMES-RESCUE-QUEUE — Port the rescue PR work or prove it superseded [patch] — todo
+## HERMES-RESCUE-QUEUE — Port the rescue PR work or prove it superseded [0.10.7] — in review
 - priority: correctness; milestone: M-fused-scaled-spmv; needs: none; scope: `crates/hermes-simd-core`, `crates/hermes-simd-intrinsics`, `crates/hermes-simd`, `crates/hermes-simd-benches`, `gap_audit.md`.
 - basis: 6cd3cade7549643eeeb1d9d08bdf105231d6b542; finding: non-gating N5 of the judge verdict on hermes#294, F1, F3 and F5 of the judge verdict on hermes#295; F2, F3 and F5 of the judge verdict on hermes#303.
 - Outcome: every hunk of `refs/pull/221/head`, taken as `git diff 513c3ea742c09a6a213231a63376c6da9c33ffc0 <head>`, is ported onto current main (verified, merged) or superseded: its fix-forward port onto main is empty, shown by the main commit and the `path:line` at it that holds each changed line's effect, plus `git show --remerge-diff` for a merge port. Any other drop needs explicit user instruction.
@@ -125,57 +189,59 @@ item below carries `milestone: M-fused-scaled-spmv`.
   - Accounted by hermes#312: `tests/vector_slice_tests.rs` with `vector_slice_tests/slice_memory_ops.rs` (ported: main's lines 6-370 of 6cd3cade move unchanged into the child module `slice_memory_ops`, declared by `#[path]` as `consumer_vectorize.rs` does; the `as usize` address casts at `:68`, `:82` are `.as_ptr().addr()`, the two `(i + 1) as f32` casts are `F32::from_count(i + 1).0` (`eunomia::F32`); test names gain the `slice_memory_ops::` prefix, otherwise identical by `cargo nextest list`; `j as i8` at `vector_slice_tests.rs:526` stays in the parent, unmoved).
   - Accounted by hermes#313: `tests/tiling_tests.rs` with `tiling_tests/tiling_ops.rs` (ported onto main's text, which dropped the `items_after_statements` expect and hoisted the test-local `Bf16`/`F32` import since the rescue base: main's lines 152-508 of d2768ca move into the child module `tiling_ops`, declared by `#[path]`; the child hoists `use eunomia::{Bf16, F32};` to its top; the fifteen count-valued `as f32` casts are `F32::from_count(..).0`, the two byte reinterpretations are `u8::try_from(..)` with an `invariant:` expect then `.cast_signed()`, and `i as i32` is `i32::try_from(i)` with an `invariant:` expect; test names gain the `tiling_ops::` prefix, otherwise identical by `cargo nextest list`).
   - Accounted by hermes#316: `tests/dense_tests.rs` with `dense_tests/dense_arithmetic.rs` (ported unchanged apart from casts: main's lines 9-386 of 34f00ce, identical to the rescue child, move into the child module `dense_arithmetic`, declared by `#[path]`; the child imports `eunomia::{F32, F64}`; the eight count-valued casts (`:37`, `:40`, `:150`, `:151`, `:171`-`:174` of 34f00ce) are `F32::from_count(..).0` and `F64::from_count(..).0`; test names gain the `dense_arithmetic::` prefix, otherwise identical by `cargo nextest list`).
-  - Open: `tests/dense_tests.rs` with `dense_tests/dense_dispatch.rs` (main's lines 388-700 of 34f00ce, no `as` cast on them); main has not edited `tests/dense_tests.rs` since the rescue base, so that split ports unchanged.
-- Next step: port the open file as the second slice, stacked on hermes#316; the item deletes in the PR that accounts for the last hunk.
+  - The final split from [hermes#221](https://github.com/ryancinsight/hermes/pull/221) moves the current three dispatch tests to `tests/dense_tests/dense_dispatch.rs`. Their bodies are preserved. Before and after discovery has the same 26 test leaf names and the same `hermes-simd::dense_tests` binary ID. The moved tests gain the `dense_dispatch::` prefix.
+- Next step: close the rescue item after the [0.10.7 hosted checks](checklist.md#0107-benchmark-report-and-dense-test-split) pass.
 
 <a id="HERMES-NUMA-BINDING-ON-THEMIS-2026-09-29"></a>
-## HERMES-NUMA-BINDING-ON-THEMIS-2026-09-29 — Run the affinity guards on the Themis set binding [minor] — todo
+## HERMES-NUMA-BINDING-ON-THEMIS-2026-09-29 — Delegate affinity to Themis 0.11.6 [minor] — in review
 
-- Outcome: hermes guards and `ProcessorIndex::current` run on themis's set binding (`bind_current_thread_to`, `current_thread_affinity`; themis ADR 0006 rev. 2026-11-13) and hermes declares no affinity FFI of its own.
-- Oracle: `git grep -nE 'ThreadGroupAffinity|sched_(set|get)|GetCurrentProcessorNumber|GetActiveProcessor' -- '*.rs'` is empty (27 hits at basis) and `cargo check -p hermes-simd-core --no-default-features` passes on x86_64-unknown-linux-gnu and x86_64-pc-windows-msvc (compile only; tests still link `std`);
-  `numa::processor` and `numa::binding` tests assert bound and restored affinity by value against `current_thread_affinity()`; `binding_tests::themis_refusal_yields_unbound` feeds group 65 535 to the Windows group-bind seam and gets `Unbound`; ADR 021 (option 2 revised) and ADR 010 name `bind_current_thread_to`.
-- Non-goals: libnuma `numa_bind`, `numa/locality.rs`; moirai's `NoActiveProcessor` arm.
-- priority: tightening; milestone: M-fused-scaled-spmv; needs: themis set binding, landed by themis#133 (merge ef8de1c0, themis 0.11.5).
-- scope: `crates/hermes-simd-core/src/numa/`, `Cargo.toml`, `Cargo.lock`, `docs/adr/010-numa-memory-layout.md`, `docs/adr/021-exact-processor-binding.md`.
-- Next step: lock themis at ef8de1c0 (0.11.5 satisfies the `0.11.1` requirement), then move each guard onto the set binding.
-- Link: moved from the themis board by its filing sweep; themis ADR 0006 cites this ID.
-- basis: 5b24c0e9e662cfb6c92d64d3187e1d3cf1639051.
+- Outcome: exact processor binding and the Windows NUMA guard use the published Themis affinity API. Preserve Linux nested confinement, Windows effective group coverage, typed refusal, and allocation-free restoration.
+- Acceptance: the hosted Linux and Windows tests assert the applied and restored processor sets by value. Core compiles without default features on both targets. Hermes owns no platform processor-affinity FFI.
+- The optional Linux libnuma node mask and page residency remain separate.
+- Provider: `themis-topology` 0.11.6, published from [Themis #163](https://github.com/ryancinsight/themis/pull/163).
+- Evidence and hosted checks are in the [affinity migration checklist](checklist.md#shared-themis-affinity).
+
+<a id="hermes-numa-reallocation"></a>
+## HERMES-NUMA-REALLOCATION — Reuse same-alignment NUMA allocations [0.10.6] — in review
+
+- priority: performance; milestone: M-fused-scaled-spmv; needs: none; scope: `hermes-simd-core` allocator and facade tests.
+- Outcome: both allocator configurations attempt native reallocation for equal alignments. The shared copy path handles an alignment change and preserves the original allocation on failure. Successful moves and shrinks invalidate cached residency.
+- Evidence and hosted qualification are in the [0.10.6 checklist](checklist.md#0106-provider-and-allocator-qualification).
 
 <a id="HERMES-AVX512-UNPACK-X86-32"></a>
-## HERMES-AVX512-UNPACK-X86-32 — Build the AVX-512 unpack dispatch on 32-bit x86 or exclude that target [patch] — todo
+## HERMES-AVX512-UNPACK-X86-32 — Limit x86 unpack dispatch to x86-64 [0.10.4] — in review
 - priority: verification; milestone: M-fused-scaled-spmv; needs: none; scope: `crates/hermes-simd-intrinsics/src/x86_64.rs`, `crates/hermes-simd-intrinsics/src/x86_64/avx512_tiling.rs`.
 - basis: 4cd0bdbf245b4264fe823e71ae53920c9c9cfe37; finding: non-gating F1 of the judge verdict on hermes#300.
 - Outcome: `hermes-simd-intrinsics` compiles on every target its `cfg` gates admit, or its gates admit only `x86_64`.
 - Acceptance: `cargo check -p hermes-simd-intrinsics --target i686-pc-windows-msvc` exits 0, or the `any(target_arch = "x86", target_arch = "x86_64")` gates at `x86_64.rs:3`, `:8` (the `_mm_sfence` call) and `:85` narrow to `x86_64` and the README states 32-bit x86 is unsupported.
 - Evidence at basis: the `avx512_unpack_dispatch!` macro names `eunomia::unsafe_intrinsics::avx512::*` in an `unsafe` call outside any arch gate (`avx512_tiling.rs:390-391`); eunomia exports `unsafe_intrinsics` only under `any(target_arch = "x86_64", target_arch = "aarch64")` (`eunomia` `lib.rs:51-52`); `x86_64.rs:8` calls `core::arch::x86_64::_mm_sfence` under the x86 gate. Base already failed there, so it is not a regression of hermes#300. The i686 build itself was not run.
-- Next step: run the `cargo check` above; if it fails for more than these sites, narrow the gates and record the supported target set.
+- Implementation: narrowed the intrinsics gates to x86-64 and recorded that target scope in the README. x86-64 Linux intrinsics and Windows facade test targets compiled locally. [PR #334](https://github.com/ryancinsight/hermes/pull/334)
 
 <a id="HERMES-AVX512-UNPACK-PROBE-COVERAGE"></a>
-## HERMES-AVX512-UNPACK-PROBE-COVERAGE — Probe every feature the AVX-512 unpackers need and cover the Bf4 wrapper [patch] — todo
+## HERMES-AVX512-UNPACK-PROBE-COVERAGE — Consolidate packed unpack dispatch and cover the Bf4 wrapper [0.10.4] — in review
 - priority: verification; milestone: M-fused-scaled-spmv; needs: none; scope: `crates/hermes-simd-intrinsics/src/x86_64/avx512_tiling.rs`, `crates/hermes-simd/tests/types_tests.rs`.
 - basis: 4cd0bdbf245b4264fe823e71ae53920c9c9cfe37; finding: non-gating F2 and F7 of the judge verdict on hermes#300.
 - Outcome: the runtime probe names the features its callee's `#[target_feature]` requires, and every `avx512_tiling::unpack_*` entry point has a caller or test.
 - Acceptance: the `bf8`, `bf4` and packed-`bf4` probes check `avx512f`, `avx512bw` and `avx512vl` (callee `target_feature` is `avx512f,avx512bw,avx512vl`), or a comment proves bw implies f at runtime; `avx512_tiling::unpack_bf4_to_bf16` is exercised by a value test alongside the existing calls at `types_tests.rs:1413`, `:1454`, `:1590`, or deleted with its re-export check.
 - Evidence at basis: probes read `avx512bw` and `avx512vl` only (`avx512_tiling.rs:405`, `:421`, `:437`); the implication holds statically (judge: `rustc --print cfg -C target-feature=+avx512bw` lists `avx512f`). `git grep -n 'avx512_tiling::unpack_bf4_to_bf16'` finds no caller; `types_tests.rs:1105` calls `eunomia::unpack_bf4_to_bf16`, not the wrapper.
-- Next step: add the f probe term and a Bf4 value test against the scalar unpacker.
+- Implementation: share BF4, BF8 and F4 dispatch across typed Eunomia conversions. Share signed INT4 scalar tails and widen the NEON loop to 16 input bytes. Hosted x86-64 runtime coverage remains open. [Sprint checklist](checklist.md#0104-packed-unpack-dispatch) · [PR #334](https://github.com/ryancinsight/hermes/pull/334)
 
 <a id="HERMES-CLIPPY-NO-DEFAULT-FEATURES"></a>
-## HERMES-CLIPPY-NO-DEFAULT-FEATURES — Make `hermes-simd-intrinsics` clippy-clean without default features [patch] — todo
-- priority: verification; milestone: M-fused-scaled-spmv; needs: none; scope: `crates/hermes-simd-intrinsics/src/x86_64/amx/session.rs`, the no-std test modules of `crates/hermes-simd-intrinsics`.
+## HERMES-CLIPPY-NO-DEFAULT-FEATURES — Isolate the minimal runtime feature graph [0.10.5] — in review
+- priority: verification; milestone: M-fused-scaled-spmv; needs: none; scope: core, intrinsics, types and facade feature forwarding, scalar fallbacks, and intrinsics test imports.
 - basis: 4cd0bdbf245b4264fe823e71ae53920c9c9cfe37; finding: non-gating F6 of the judge verdict on hermes#300, and its residual note.
-- Outcome: the `--no-default-features` lint floor holds for the library and its test targets.
-- Acceptance: `cargo clippy -p hermes-simd-intrinsics --no-default-features --all-targets -- -D warnings` exits 0; no `#[allow]` is added.
-- Evidence at basis: `session.rs:63` and `:156` end a `#[cfg(not(feature = "std"))]` block with `return Err(AmxSessionError::UnsupportedTarget);` (read), the reported `needless_return` sites. The judge reports the same command exiting 101 with 80 further errors from no-std test modules using `std`/`vec!` (for example `avx512_tiling.rs:470` in `int8_tests`); that count was not reproduced here.
-- Next step: drop the two `return`s, then gate or port the std-using test modules, and rerun the command.
+- Outcome: an external facade consumer with defaults disabled resolves neither the core `std` feature nor Mnemosyne. F16/F32/F64 scalar kernels share Eunomia FMA and square-root implementations, and archive support builds with `alloc` and `bytecheck`.
+- Acceptance: strict all-target intrinsics Clippy passes with defaults disabled. A bare-metal target builds the minimal facade. Native consumers can select either `std` or `mnemosyne-memory` independently, and both are active in the default build.
+- Evidence and remaining checks are in the [0.10.5 sprint checklist](checklist.md#0105-minimal-runtime-features).
 
 <a id="HERMES-BENCH-REPORT-TEST-ORACLES"></a>
-## HERMES-BENCH-REPORT-TEST-ORACLES — Make the `ParamValue` ordering tests independent of the implementation and of NaN sign [patch] — todo
+## HERMES-BENCH-REPORT-TEST-ORACLES — Qualify borrowed benchmark reporting and independent ordering oracles [0.10.7] — in review
 - priority: verification; milestone: M-fused-scaled-spmv; needs: none; scope: `crates/hermes-simd-benches/src/report.rs`.
 - basis: 4cd0bdbf245b4264fe823e71ae53920c9c9cfe37; finding: non-gating N2 and N5 of the second judge verdict on hermes#300.
 - Outcome: no `ParamValue` ordering test restates the implementation's expression or depends on an arbitrary NaN sign.
-- Acceptance: `param_value_variant_rank_orders_numeric_string_none` asserts a literal expected order (Numeric < String < None) instead of `a.cmp(b) == a.rank().cmp(&b.rank())` (`report.rs:384-401`); `render_group_sorts_rows_with_a_nan_parameter_last` builds its NaN from `f64::from_bits` or places the NaN row from `"NaN".parse::<f64>()` and `is_sign_negative()`, so it holds for either sign.
+- Acceptance: the variant oracle compares fixture positions for Numeric < String < None. The rendered table oracle supplies both signs of NaN with explicit bit patterns and checks numeric order, function tie-breaking and stable duplicate order.
 - Evidence at basis: the NaN test expects `["1","2","3","4","NaN"]` (`report.rs:466-477`); `"NaN"` parses to `f64::NAN`, whose sign is "arbitrary" (rust-src 1.97.0 `core/src/num/f64.rs:501-504`), and `ParamValue` orders a sign-set NaN first (`report.rs:11-12`). The tuple `(0, 1, 2)` at `:394-400` already pins the ranks, so N2 is redundancy, not a missing check. No failing platform is known.
-- Next step: rewrite both tests; run the four ordering mutants the judge listed against them.
+- Implementation: share borrowed report rows and regression keys, parse report parameters once, and append formatted fields directly to the report buffer. Compare Markdown, the baseline JSON and regression output with the fixed input fixture.
 
 <a id="HERMES-CHECKLIST-FOLD"></a>
 ## HERMES-CHECKLIST-FOLD — Fold `checklist.md` into the board and delete it [patch] — todo

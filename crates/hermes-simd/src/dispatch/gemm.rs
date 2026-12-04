@@ -72,6 +72,7 @@ where
 #[cfg(test)]
 mod tests {
     use crate::dispatch::gemm;
+    use alloc::vec;
     use hermes_simd_core::view::SimdError;
 
     #[test]

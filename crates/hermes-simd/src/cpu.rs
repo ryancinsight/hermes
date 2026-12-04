@@ -159,6 +159,7 @@ pub fn has_avx512_bf16() -> bool {
 /// XCR0/OSXSAVE and the CPUID max-leaf internally.
 #[cfg(all(target_arch = "x86_64", feature = "std"))]
 #[inline]
+#[must_use]
 pub fn has_avx_vnni() -> bool {
     use std::sync::OnceLock;
     static CACHED: OnceLock<bool> = OnceLock::new();
@@ -167,6 +168,7 @@ pub fn has_avx_vnni() -> bool {
 
 #[cfg(all(target_arch = "x86_64", not(feature = "std")))]
 #[inline]
+#[must_use]
 /// Returns `false` because no-std builds cannot perform runtime CPU detection.
 pub fn has_avx_vnni() -> bool {
     false

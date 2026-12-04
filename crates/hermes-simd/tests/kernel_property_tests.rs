@@ -549,7 +549,7 @@ fn transpose_square_is_bit_exact_all_backends() {
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+        if hermes_simd::TargetId::Avx2.is_supported() {
             check_transpose_square_bit_exact::<f32, hermes_simd::Avx2>(transpose_bits_f32, |v| {
                 u64::from(v.to_bits())
             });
@@ -558,7 +558,7 @@ fn transpose_square_is_bit_exact_all_backends() {
                 f64::to_bits,
             );
         }
-        if std::is_x86_feature_detected!("avx512f") {
+        if hermes_simd::TargetId::Avx512.is_supported() {
             check_transpose_square_bit_exact::<f32, hermes_simd::Avx512>(transpose_bits_f32, |v| {
                 u64::from(v.to_bits())
             });
@@ -891,7 +891,7 @@ fn permutes_match_reference_all_backends() {
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+        if hermes_simd::TargetId::Avx2.is_supported() {
             check_pair_family::<hermes_simd::Avx2>();
             check_concat_shift_pairs::<f32, hermes_simd::Avx2, 1>();
             check_concat_shift_pairs::<f32, hermes_simd::Avx2, 2>();
@@ -901,7 +901,7 @@ fn permutes_match_reference_all_backends() {
             check_concat_shift_pairs_at::<f64, hermes_simd::Avx2>();
             check_transposes::<hermes_simd::Avx2>();
         }
-        if std::is_x86_feature_detected!("avx512f") {
+        if hermes_simd::TargetId::Avx512.is_supported() {
             check_pair_family::<hermes_simd::Avx512>();
             check_concat_shift_pairs::<f32, hermes_simd::Avx512, 1>();
             check_concat_shift_pairs::<f32, hermes_simd::Avx512, 2>();
@@ -1100,12 +1100,12 @@ fn partial_masked_memory_conforms_on_supported_backends() {
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+        if hermes_simd::TargetId::Avx2.is_supported() {
             check_partial_masked_memory::<eunomia::F16, hermes_simd::Avx2>();
             check_partial_masked_memory::<f32, hermes_simd::Avx2>();
             check_partial_masked_memory::<f64, hermes_simd::Avx2>();
         }
-        if std::is_x86_feature_detected!("avx512f") {
+        if hermes_simd::TargetId::Avx512.is_supported() {
             check_partial_masked_memory::<eunomia::F16, hermes_simd::Avx512>();
             check_partial_masked_memory::<f32, hermes_simd::Avx512>();
             check_partial_masked_memory::<f64, hermes_simd::Avx512>();
@@ -1473,10 +1473,10 @@ fn fmsub_f64_matches_scalar_on_supported_backends() {
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+        if hermes_simd::TargetId::Avx2.is_supported() {
             check_fmsub_f64_matches_scalar::<hermes_simd::Avx2>();
         }
-        if std::is_x86_feature_detected!("avx512f") {
+        if hermes_simd::TargetId::Avx512.is_supported() {
             check_fmsub_f64_matches_scalar::<hermes_simd::Avx512>();
         }
     }
@@ -1542,11 +1542,11 @@ fn neg_preserves_sign_bit_on_supported_backends() {
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+        if hermes_simd::TargetId::Avx2.is_supported() {
             check_neg_preserves_bits_f32::<hermes_simd::Avx2>();
             check_neg_preserves_bits_f64::<hermes_simd::Avx2>();
         }
-        if std::is_x86_feature_detected!("avx512f") {
+        if hermes_simd::TargetId::Avx512.is_supported() {
             check_neg_preserves_bits_f32::<hermes_simd::Avx512>();
             check_neg_preserves_bits_f64::<hermes_simd::Avx512>();
         }
@@ -1573,12 +1573,12 @@ fn blend_and_to_bitmask_honor_sign_bit_on_supported_backends() {
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+        if hermes_simd::TargetId::Avx2.is_supported() {
             check_blend_sign_bit_semantics::<hermes_simd::Avx2>();
             check_vector_to_bitmask_sign_bit::<hermes_simd::Avx2>();
             check_vector_to_bitmask_sign_bit_f64::<hermes_simd::Avx2>();
         }
-        if std::is_x86_feature_detected!("avx512f") {
+        if hermes_simd::TargetId::Avx512.is_supported() {
             check_blend_sign_bit_semantics::<hermes_simd::Avx512>();
             check_vector_to_bitmask_sign_bit::<hermes_simd::Avx512>();
             check_vector_to_bitmask_sign_bit_f64::<hermes_simd::Avx512>();
@@ -1621,10 +1621,10 @@ proptest! {
 
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
-            if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+            if hermes_simd::TargetId::Avx2.is_supported() {
                 check_all_kernel_invariants::<hermes_simd::Avx2>(bm, &vals);
             }
-            if std::is_x86_feature_detected!("avx512f") {
+            if hermes_simd::TargetId::Avx512.is_supported() {
                 check_all_kernel_invariants::<hermes_simd::Avx512>(bm, &vals);
             }
         }
@@ -1647,10 +1647,10 @@ proptest! {
 
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
-            if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+            if hermes_simd::TargetId::Avx2.is_supported() {
                 check_gather_matches_reference::<hermes_simd::Avx2>(&values, &indices);
             }
-            if std::is_x86_feature_detected!("avx512f") {
+            if hermes_simd::TargetId::Avx512.is_supported() {
                 check_gather_matches_reference::<hermes_simd::Avx512>(&values, &indices);
             }
         }
@@ -1672,10 +1672,10 @@ proptest! {
 
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
-            if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+            if hermes_simd::TargetId::Avx2.is_supported() {
                 check_scatter_matches_reference::<hermes_simd::Avx2>(len, &indices);
             }
-            if std::is_x86_feature_detected!("avx512f") {
+            if hermes_simd::TargetId::Avx512.is_supported() {
                 check_scatter_matches_reference::<hermes_simd::Avx512>(len, &indices);
             }
         }
@@ -1694,10 +1694,10 @@ proptest! {
 
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
-            if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+            if hermes_simd::TargetId::Avx2.is_supported() {
                 check_gather_scatter_roundtrip::<hermes_simd::Avx2>(&values);
             }
-            if std::is_x86_feature_detected!("avx512f") {
+            if hermes_simd::TargetId::Avx512.is_supported() {
                 check_gather_scatter_roundtrip::<hermes_simd::Avx512>(&values);
             }
         }
@@ -1835,11 +1835,11 @@ fn recip_sqrt_is_full_precision_all_backends() {
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+        if hermes_simd::TargetId::Avx2.is_supported() {
             check_recip_sqrt_f32::<hermes_simd::Avx2>();
             check_recip_sqrt_f64::<hermes_simd::Avx2>();
         }
-        if std::is_x86_feature_detected!("avx512f") {
+        if hermes_simd::TargetId::Avx512.is_supported() {
             check_recip_sqrt_f32::<hermes_simd::Avx512>();
             check_recip_sqrt_f64::<hermes_simd::Avx512>();
         }
@@ -2013,11 +2013,11 @@ fn rounding_matches_reference_all_backends() {
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+        if hermes_simd::TargetId::Avx2.is_supported() {
             check_rounding_f32::<hermes_simd::Avx2>();
             check_rounding_f64::<hermes_simd::Avx2>();
         }
-        if std::is_x86_feature_detected!("avx512f") {
+        if hermes_simd::TargetId::Avx512.is_supported() {
             check_rounding_f32::<hermes_simd::Avx512>();
             check_rounding_f64::<hermes_simd::Avx512>();
         }

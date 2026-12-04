@@ -214,8 +214,18 @@ accumulating across depth in registers.
 | `mnemosyne-memory` (default) | Routes aligned vector allocation through Mnemosyne; topology queries belong to Themis |
 | `libnuma` | Enables Linux affinity and residency probes; Hermes does not expose topology query facades |
 
+With `default-features = false`, the facade and its runtime crates build with
+`core` and `alloc`. CPU dispatch uses compile-time features and scalar fallbacks.
+Owned buffers use the caller's global allocator unless `mnemosyne-memory` is
+enabled. Archive types and byte validation remain available in either mode.
+
 Sparse SpMV, register-blocked tiling, and the packed sub-byte kernels are
 unconditional parts of the library, not opt-in features.
+
+## Architecture support
+
+The x86 SIMD backends target x86-64. 32-bit x86 is outside the supported
+Hermes target set. AArch64 uses NEON for native lane kernels.
 
 ## Intel AMX status
 
@@ -374,6 +384,8 @@ Benchmark regression policy: `benchmarks/benchmarks_baseline.json` is the struct
 Criterion baseline. `--check-regressions` fails when a committed baseline row is
 missing from the current run or when the current point estimate exceeds the
 baseline by the configured threshold.
+Criterion writes timing data for the Markdown reporter and regression checks on
+every host. Install Gnuplot to generate Criterion's optional HTML charts.
 The dense suite includes `axpy_rows_batch_f32`, which compares fused
 depth-major row-panel accumulation against repeated public `axpy_rows` calls.
 

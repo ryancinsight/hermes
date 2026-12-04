@@ -6,7 +6,7 @@
 #[cfg(target_arch = "aarch64")]
 use crate::Neon;
 #[cfg(target_arch = "aarch64")]
-use eunomia::F16;
+use eunomia::{NumericElement, F16};
 #[cfg(target_arch = "aarch64")]
 use hermes_simd_core::kernel::BackendKernel;
 
@@ -59,7 +59,7 @@ impl BackendKernel<F16> for Neon {
 
     #[inline(always)]
     unsafe fn fmadd(a: Self::Vector, b: Self::Vector, c: Self::Vector) -> Self::Vector {
-        core::array::from_fn(|i| F16::from_f32(a[i].to_f32().mul_add(b[i].to_f32(), c[i].to_f32())))
+        core::array::from_fn(|i| a[i].scalar_fmadd(b[i], c[i]))
     }
 
     #[inline(always)]
@@ -114,7 +114,7 @@ impl BackendKernel<F16> for Neon {
     ) -> Self::Vector {
         core::array::from_fn(|i| {
             if mask[i] {
-                F16::from_f32(a[i].to_f32().mul_add(b[i].to_f32(), c[i].to_f32()))
+                a[i].scalar_fmadd(b[i], c[i])
             } else {
                 c[i]
             }

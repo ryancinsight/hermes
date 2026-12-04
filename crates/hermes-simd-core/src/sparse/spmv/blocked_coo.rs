@@ -1,10 +1,58 @@
 //! Blocked coordinate multiplication.
 
-use super::{validate_spmv_sizes, SparseSpMv};
+use super::{validate_spmv_sizes, validated_index, SparseSpMv};
 use crate::arch::SimdArch;
 use crate::kernel::{SimdArith, SimdLoadStore, SimdReduce};
 use crate::scalar::Scalar;
-use crate::sparse::{BlockedCoo, SparseView, Validated};
+use crate::sparse::{BlockedCoo, BlockedCooData, SparseView, Validated};
+
+/// # Safety
+/// The host must support `Arch`, the storage and the input/output sizes
+/// must be validated, and `BN` must be one lane width (two for `DOUBLE`).
+#[inline(always)]
+unsafe fn spmv_vectorized<T, Arch, const BM: usize, const BN: usize, const DOUBLE: bool>(
+    data: &BlockedCooData<'_, T, BM, BN>,
+    x: &[T],
+    y: &mut [T],
+) where
+    T: Scalar,
+    Arch: SimdLoadStore<T> + SimdArith<T> + SimdReduce<T>,
+{
+    if BM == 0 {
+        return;
+    }
+
+    let lanes = Arch::LANE_COUNT;
+    let offsets = data.block_row[..data.nblocks]
+        .iter()
+        .zip(&data.block_col[..data.nblocks]);
+    for (block, (&row, &col)) in data.blocks.chunks_exact(BM * BN).zip(offsets) {
+        let row = validated_index(row);
+        let col = validated_index(col);
+        // SAFETY: each column window lies inside x. Each row holds one or two
+        // complete vectors according to the const specialization.
+        unsafe {
+            let x_ptr = x.as_ptr().add(col);
+            let x_low = Arch::load_unaligned(x_ptr);
+            let x_high = if DOUBLE {
+                Arch::load_unaligned(x_ptr.add(lanes))
+            } else {
+                x_low
+            };
+            for (values, output) in block.chunks_exact(BN).zip(&mut y[row..row + BM]) {
+                let ptr = values.as_ptr();
+                let low = Arch::mul(Arch::load_unaligned(ptr), x_low);
+                let products = if DOUBLE {
+                    let high = Arch::mul(Arch::load_unaligned(ptr.add(lanes)), x_high);
+                    Arch::add(low, high)
+                } else {
+                    low
+                };
+                *output += Arch::sum_reduce(products);
+            }
+        }
+    }
+}
 
 impl<T, const BM: usize, const BN: usize, Arch> SparseSpMv<T>
     for SparseView<'_, T, Validated<BlockedCoo<BM, BN>>, Arch>
@@ -12,7 +60,7 @@ where
     T: Scalar,
     Arch: SimdArch + SimdLoadStore<T> + SimdArith<T> + SimdReduce<T>,
 {
-    #[inline]
+    #[inline(always)]
     fn spmv(&self, x: &[T], y: &mut [T]) {
         let data = self.data.storage();
         validate_spmv_sizes(x.len(), y.len(), data.ncols, data.nrows, "BlockedCoo");
@@ -21,44 +69,12 @@ where
         let lane_count = Arch::LANE_COUNT;
 
         if BN == lane_count {
-            for b in 0..data.nblocks {
-                let block_row = data.block_row[b] as usize;
-                let block_col = data.block_col[b] as usize;
-                let block = &data.blocks[b * block_size..(b + 1) * block_size];
-
-                // SAFETY: BN equals LANE_COUNT, and validated block coordinates
-                // keep both the block row and x window in bounds.
-                unsafe {
-                    let x_vec = Arch::load_unaligned(x.as_ptr().add(block_col));
-                    for row in 0..BM {
-                        let block_vec = Arch::load_unaligned(block.as_ptr().add(row * BN));
-                        y[block_row + row] += Arch::sum_reduce(Arch::mul(block_vec, x_vec));
-                    }
-                }
-            }
+            // SAFETY: the view and size checks prove the bounds and ISA
+            // capability. This block width holds one full vector.
+            unsafe { spmv_vectorized::<T, Arch, BM, BN, false>(data, x, y) };
         } else if BN == lane_count * 2 {
-            for b in 0..data.nblocks {
-                let block_row = data.block_row[b] as usize;
-                let block_col = data.block_col[b] as usize;
-                let block = &data.blocks[b * block_size..(b + 1) * block_size];
-
-                // SAFETY: BN equals two LANE_COUNT windows; validation keeps
-                // both halves inside the block and x.
-                unsafe {
-                    let x_vec0 = Arch::load_unaligned(x.as_ptr().add(block_col));
-                    let x_vec1 = Arch::load_unaligned(x.as_ptr().add(block_col + lane_count));
-                    for row in 0..BM {
-                        let offset = row * BN;
-                        let product0 =
-                            Arch::mul(Arch::load_unaligned(block.as_ptr().add(offset)), x_vec0);
-                        let product1 = Arch::mul(
-                            Arch::load_unaligned(block.as_ptr().add(offset + lane_count)),
-                            x_vec1,
-                        );
-                        y[block_row + row] += Arch::sum_reduce(Arch::add(product0, product1));
-                    }
-                }
-            }
+            // SAFETY: the same validated bounds cover two complete vectors.
+            unsafe { spmv_vectorized::<T, Arch, BM, BN, true>(data, x, y) };
         } else {
             // SAFETY: validated block coordinates plus the entry size checks
             // keep every raw-pointer access inside its source or destination.

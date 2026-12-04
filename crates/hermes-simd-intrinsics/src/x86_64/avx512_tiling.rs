@@ -1,12 +1,12 @@
 //! AVX-512 specific implementations of `TileMatrixMultiply` for `x86_64`.
 
-#![cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#![cfg(target_arch = "x86_64")]
 
 use crate::Avx512;
 use core::arch::x86_64::{
     _mm512_fmadd_ps, _mm512_loadu_ps, _mm512_set1_ps, _mm512_setzero_ps, _mm512_storeu_ps,
 };
-use eunomia::{Bf16, Bf4, Bf8, F32, I32, I8};
+use eunomia::{Bf16, F32, I32, I8};
 use hermes_simd_core::view::TileMatrixMultiply;
 
 // ---------------------------------------------------------------------------
@@ -255,211 +255,16 @@ impl TileMatrixMultiply<I8, I8, I32, Avx512, Avx512, 16, 16, 64> for Avx512 {
     }
 }
 
-/// Unpacks packed 4-bit signed integers (stored 2 per byte) into an 8-bit signed integer slice.
-/// Optimized using AVX2 when available.
-///
-/// # Panics
-///
-/// Panics when `unpacked` cannot hold two output values for each packed byte.
-#[inline]
-pub fn unpack_int4(packed: &[u8], unpacked: &mut [i8]) {
-    let len = packed.len();
-    assert!(unpacked.len() >= len * 2);
-
-    #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
-    {
-        // SAFETY: this branch is compiled only when `avx2` is a static target feature,
-        // satisfying `unpack_int4_avx2`'s ISA precondition; the `unpacked.len() >= len * 2`
-        // assertion above upholds its bounds precondition.
-        unsafe {
-            unpack_int4_avx2(packed, unpacked);
-        }
-    }
-
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
-    {
-        unpack_int4_scalar(packed, unpacked);
-    }
-}
-
-#[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
-#[inline]
-fn unpack_int4_scalar(packed: &[u8], unpacked: &mut [i8]) {
-    for (i, byte) in packed.iter().copied().enumerate() {
-        let byte = byte as i8;
-        unpacked[2 * i] = (byte << 4) >> 4;
-        unpacked[2 * i + 1] = byte >> 4;
-    }
-}
-
-/// AVX2 optimized int4 unpacker.
-///
-/// # Safety
-/// The target CPU must support `avx2` (enforced by the `#[target_feature]` gate plus
-/// the `cfg!(target_feature = "avx2")` guard at the `unpack_int4` call site), and
-/// `unpacked.len()` must be at least `2 * packed.len()` (asserted by the `unpack_int4`
-/// wrapper); the 32-wide loads/stores stay within those slice bounds.
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2")]
-pub unsafe fn unpack_int4_avx2(packed: &[u8], unpacked: &mut [i8]) {
-    use core::arch::x86_64::{
-        _mm256_and_si256, _mm256_loadu_si256, _mm256_permute2x128_si256, _mm256_set1_epi8,
-        _mm256_setr_epi8, _mm256_shuffle_epi8, _mm256_srli_epi16, _mm256_storeu_si256,
-        _mm256_unpackhi_epi8, _mm256_unpacklo_epi8,
-    };
-
-    let len = packed.len();
-    let mut i = 0;
-
-    let mask = _mm256_set1_epi8(0x0F);
-    let lookup = _mm256_setr_epi8(
-        0, 1, 2, 3, 4, 5, 6, 7, -8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, -8, -7, -6,
-        -5, -4, -3, -2, -1,
-    );
-
-    while i + 32 <= len {
-        let v = _mm256_loadu_si256(packed.as_ptr().add(i).cast());
-
-        let low_nibbles = _mm256_and_si256(v, mask);
-        let high_nibbles = _mm256_and_si256(_mm256_srli_epi16(v, 4), mask);
-
-        let low_signed = _mm256_shuffle_epi8(lookup, low_nibbles);
-        let high_signed = _mm256_shuffle_epi8(lookup, high_nibbles);
-
-        let res_lo = _mm256_unpacklo_epi8(low_signed, high_signed);
-        let res_hi = _mm256_unpackhi_epi8(low_signed, high_signed);
-
-        let res0 = _mm256_permute2x128_si256(res_lo, res_hi, 0x20);
-        let res1 = _mm256_permute2x128_si256(res_lo, res_hi, 0x31);
-
-        _mm256_storeu_si256(unpacked.as_mut_ptr().add(2 * i).cast(), res0);
-        _mm256_storeu_si256(unpacked.as_mut_ptr().add(2 * i + 32).cast(), res1);
-
-        i += 32;
-    }
-
-    for j in i..len {
-        let byte = packed[j] as i8;
-        unpacked[2 * j] = (byte << 4) >> 4;
-        unpacked[2 * j + 1] = byte >> 4;
-    }
-}
-
-/// Feature-gated dispatch for the AVX-512 `eunomia` unpackers.
-///
-/// The four `unpack_*` entry points below share one body shape: probe the
-/// required AVX-512 features, call the `eunomia` intrinsic kernel, and fall
-/// back to the portable `eunomia` scalar unpacker when the probe fails. The
-/// macro states that shape once so the ISA gate cannot drift between the four
-/// sites, and so the `std` and `no_std` arms probe the *same* feature set —
-/// the earlier hand-written `no_std` arm checked only the first feature, a
-/// strictly weaker gate than the `std` arm.
-///
-/// The probe is passed as an expression rather than as feature-name literals:
-/// `is_x86_feature_detected!` reads its argument as a literal token, which a
-/// `literal` metavariable no longer is after substitution.
-macro_rules! avx512_unpack_dispatch {
-    (
-        $packed:expr,
-        $unpacked:expr,
-        $std_probe:expr,
-        $nostd_probe:expr,
-        $fast:path,
-        $scalar:path
-    ) => {{
-        #[cfg(target_arch = "x86_64")]
-        let fast_supported = {
-            #[cfg(feature = "std")]
-            {
-                $std_probe
-            }
-            #[cfg(not(feature = "std"))]
-            {
-                $nostd_probe
-            }
-        };
-        #[cfg(not(target_arch = "x86_64"))]
-        let fast_supported = false;
-
-        if fast_supported {
-            // SAFETY: `fast_supported` is true only when the runtime probe (or,
-            // in no-std, the static `target_feature` gate) confirmed every
-            // AVX-512 feature `$fast` requires, so the delegated `eunomia`
-            // unpacker's ISA precondition holds; the slice bounds are its
-            // documented contract.
-            unsafe {
-                $fast($packed, $unpacked);
-            }
-        } else {
-            $scalar($packed, $unpacked);
-        }
-    }};
-}
-
-/// Unpacks Bf8 elements to Bf16 for accumulation.
-#[inline]
-pub fn unpack_bf8_to_bf16(packed: &[Bf8], unpacked: &mut [Bf16]) {
-    avx512_unpack_dispatch!(
-        packed,
-        unpacked,
-        std::is_x86_feature_detected!("avx512bw") && std::is_x86_feature_detected!("avx512vl"),
-        cfg!(all(
-            target_feature = "avx512bw",
-            target_feature = "avx512vl"
-        )),
-        eunomia::unsafe_intrinsics::avx512::unpack_bf8_to_bf16,
-        eunomia::unpack_bf8_to_bf16
-    );
-}
-
-/// Unpacks Bf4 elements to Bf16 for accumulation.
-#[inline]
-pub fn unpack_bf4_to_bf16(packed: &[Bf4], unpacked: &mut [Bf16]) {
-    avx512_unpack_dispatch!(
-        packed,
-        unpacked,
-        std::is_x86_feature_detected!("avx512bw") && std::is_x86_feature_detected!("avx512vl"),
-        cfg!(all(
-            target_feature = "avx512bw",
-            target_feature = "avx512vl"
-        )),
-        eunomia::unsafe_intrinsics::avx512::unpack_bf4_to_bf16,
-        eunomia::unpack_bf4_to_bf16
-    );
-}
-
-/// Unpacks packed Bf4 elements (stored 2 per byte in `packed`) into a Bf16 slice.
-#[inline]
-pub fn unpack_packed_bf4_to_bf16(packed: &[u8], unpacked: &mut [Bf16]) {
-    avx512_unpack_dispatch!(
-        packed,
-        unpacked,
-        std::is_x86_feature_detected!("avx512bw") && std::is_x86_feature_detected!("avx512vl"),
-        cfg!(all(
-            target_feature = "avx512bw",
-            target_feature = "avx512vl"
-        )),
-        eunomia::unsafe_intrinsics::avx512::unpack_bf4_to_bf16_packed,
-        eunomia::unpack_bf4_to_bf16_packed
-    );
-}
-
-/// Unpacks packed F4 elements (stored 2 per byte in `packed`) into an F32 slice.
-#[inline]
-pub fn unpack_packed_f4_to_f32(packed: &[u8], unpacked: &mut [F32]) {
-    avx512_unpack_dispatch!(
-        packed,
-        unpacked,
-        std::is_x86_feature_detected!("avx512f") && std::is_x86_feature_detected!("avx512vl"),
-        cfg!(all(target_feature = "avx512f", target_feature = "avx512vl")),
-        eunomia::unsafe_intrinsics::avx512::unpack_f4_to_f32_packed,
-        eunomia::unpack_f4_to_f32_packed
-    );
-}
+pub use crate::unpack::x86_64::{
+    unpack_bf4_to_bf16, unpack_bf8_to_bf16, unpack_int4_avx2, unpack_packed_bf4_to_bf16,
+    unpack_packed_f4_to_f32,
+};
+pub use crate::unpack_int4;
 
 #[cfg(test)]
 mod int8_tests {
     use super::*;
+    use alloc::vec::Vec;
 
     #[test]
     fn signed_tile_matches_wrapping_scalar_bitwise() {

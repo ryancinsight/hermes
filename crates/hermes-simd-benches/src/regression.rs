@@ -5,18 +5,18 @@ use std::fmt::{Display, Formatter};
 use std::path::Path;
 
 #[derive(Debug, Serialize, Deserialize)]
-struct BaselineFile {
+struct BaselineFile<R> {
     version: u32,
     generated_at: String,
     cpu: String,
     runtime_backend: String,
     isa_features: String,
-    results: Vec<BenchResult>,
+    results: Vec<R>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RegressionFailure {
-    key: BenchKey,
+    key: BenchKey<String>,
     baseline_ns: f64,
     current_ns: f64,
     threshold: f64,
@@ -26,7 +26,7 @@ pub(crate) struct RegressionFailure {
 pub(crate) struct RegressionReport {
     checked: usize,
     failures: Vec<RegressionFailure>,
-    missing_current: Vec<BenchKey>,
+    missing_current: Vec<BenchKey<String>>,
 }
 
 impl RegressionReport {
@@ -76,13 +76,15 @@ pub(crate) fn write_baseline(
     isa_features: &str,
     generated_at: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let mut sorted: Vec<_> = results.iter().collect();
+    sorted.sort_by(|a, b| a.key().cmp(&b.key()));
     let baseline = BaselineFile {
         version: 1,
         generated_at: generated_at.to_string(),
         cpu: cpu.to_string(),
         runtime_backend: runtime_backend.to_string(),
         isa_features: isa_features.to_string(),
-        results: sorted_results(results),
+        results: sorted,
     };
 
     let file = std::fs::File::create(path)?;
@@ -100,7 +102,7 @@ pub(crate) fn check_regressions(
     }
 
     let file = std::fs::File::open(baseline_path)?;
-    let baseline: BaselineFile = serde_json::from_reader(file)?;
+    let baseline: BaselineFile<BenchResult> = serde_json::from_reader(file)?;
     Ok(compare_results(&baseline.results, current, threshold))
 }
 
@@ -109,7 +111,7 @@ fn compare_results(
     current: &[BenchResult],
     threshold: f64,
 ) -> RegressionReport {
-    let current_by_key: BTreeMap<BenchKey, &BenchResult> = current
+    let current_by_key: BTreeMap<BenchKey<&str>, &BenchResult> = current
         .iter()
         .map(|result| (result.key(), result))
         .collect();
@@ -125,14 +127,14 @@ fn compare_results(
                 checked += 1;
                 if cur.time_ns > base.time_ns * threshold {
                     failures.push(RegressionFailure {
-                        key,
+                        key: key.into_owned(),
                         baseline_ns: base.time_ns,
                         current_ns: cur.time_ns,
                         threshold,
                     });
                 }
             }
-            None => missing_current.push(key),
+            None => missing_current.push(key.into_owned()),
         }
     }
 
@@ -141,12 +143,6 @@ fn compare_results(
         failures,
         missing_current,
     }
-}
-
-fn sorted_results(results: &[BenchResult]) -> Vec<BenchResult> {
-    let mut sorted = results.to_vec();
-    sorted.sort_by_key(BenchResult::key);
-    sorted
 }
 
 #[cfg(test)]

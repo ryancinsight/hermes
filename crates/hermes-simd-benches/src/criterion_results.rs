@@ -31,20 +31,30 @@ pub(crate) struct BenchResult {
 }
 
 impl BenchResult {
-    pub(crate) fn key(&self) -> BenchKey {
+    pub(crate) fn key(&self) -> BenchKey<&str> {
         BenchKey {
-            group_id: self.group_id.clone(),
-            function_id: self.function_id.clone(),
-            value_str: self.value_str.clone(),
+            group_id: &self.group_id,
+            function_id: &self.function_id,
+            value_str: self.value_str.as_deref(),
         }
     }
 }
 
 #[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
-pub(crate) struct BenchKey {
-    pub(crate) group_id: String,
-    pub(crate) function_id: String,
-    pub(crate) value_str: Option<String>,
+pub(crate) struct BenchKey<S> {
+    pub(crate) group_id: S,
+    pub(crate) function_id: S,
+    pub(crate) value_str: Option<S>,
+}
+
+impl BenchKey<&str> {
+    pub(crate) fn into_owned(self) -> BenchKey<String> {
+        BenchKey {
+            group_id: self.group_id.to_owned(),
+            function_id: self.function_id.to_owned(),
+            value_str: self.value_str.map(str::to_owned),
+        }
+    }
 }
 
 fn get_throughput_val(val: &serde_json::Value) -> Option<(String, u64)> {

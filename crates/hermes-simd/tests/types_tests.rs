@@ -904,7 +904,7 @@ fn test_vector_ops_scalar() {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[test]
 fn test_vector_ops_avx2() {
-    if std::is_x86_feature_detected!("avx2") {
+    if hermes_simd::TargetId::Avx2.is_supported() {
         test_f32_ops_for_arch!(Avx2, 8);
         test_f64_ops_for_arch!(Avx2, 4);
         test_numeric_ops_for_arch!(eunomia::Bf16, Avx2, 16);
@@ -917,7 +917,7 @@ fn test_vector_ops_avx2() {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[test]
 fn test_vector_ops_avx512() {
-    if std::is_x86_feature_detected!("avx512f") {
+    if hermes_simd::TargetId::Avx512.is_supported() {
         test_f32_ops_for_arch!(Avx512, 16);
         test_f64_ops_for_arch!(Avx512, 8);
         test_numeric_ops_for_arch!(eunomia::Bf16, Avx512, 32);
@@ -1903,7 +1903,7 @@ fn test_select_ops_scalar() {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[test]
 fn test_select_ops_avx2() {
-    if std::is_x86_feature_detected!("avx2") {
+    if hermes_simd::TargetId::Avx2.is_supported() {
         test_select_ops_for_arch!(f32, Avx2, 8);
         test_select_ops_for_arch!(f64, Avx2, 4);
         test_select_ops_for_arch!(eunomia::Bf16, Avx2, 16);
@@ -1916,7 +1916,7 @@ fn test_select_ops_avx2() {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[test]
 fn test_select_ops_avx512() {
-    if std::is_x86_feature_detected!("avx512f") {
+    if hermes_simd::TargetId::Avx512.is_supported() {
         test_select_ops_for_arch!(f32, Avx512, 16);
         test_select_ops_for_arch!(f64, Avx512, 8);
         test_select_ops_for_arch!(eunomia::Bf16, Avx512, 32);
@@ -1965,7 +1965,7 @@ fn test_insufficient_alignment_view_rejection() {
         use hermes_simd::{Avx2, Avx512};
         use hermes_simd_core::align::Unaligned;
 
-        if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+        if hermes_simd::TargetId::Avx2.is_supported() {
             // 2. Avx2 requires 32-byte alignment. Aligned<16> must be rejected.
             let view_avx2_bad = SimdView::<'_, F32, Avx2, Aligned<16>>::new(&buf.0);
             assert!(view_avx2_bad.is_none());
@@ -1987,7 +1987,7 @@ fn test_insufficient_alignment_view_rejection() {
             assert!(view_avx2_unaligned.slice_aligned::<32>(0..8).is_some());
         }
 
-        if std::is_x86_feature_detected!("avx512f") {
+        if hermes_simd::TargetId::Avx512.is_supported() {
             // 3. Avx512 requires 64-byte alignment. Aligned<32> must be rejected.
             let view_avx512_bad = SimdView::<'_, F32, Avx512, Aligned<32>>::new(&buf.0);
             assert!(view_avx512_bad.is_none());
@@ -2039,33 +2039,35 @@ fn test_numa_realloc_on_node_direct() {
     use hermes_simd_core::numa::{MnemosyneNumaAllocator, NumaAllocator};
 
     let allocator = MnemosyneNumaAllocator;
-    let layout1 = Layout::from_size_align(16, 8).unwrap();
-    let layout2 = Layout::from_size_align(64, 8).unwrap();
+    let mut layout = Layout::from_size_align(16, 8).unwrap();
+    let mut ptr = unsafe { allocator.alloc_on_node(layout, 0) };
+    assert!(!ptr.is_null());
 
-    unsafe {
-        // 1. Allocate initial block
-        let ptr1 = allocator.alloc_on_node(layout1, 0);
-        assert!(!ptr1.is_null());
-
-        // Fill with test pattern
-        for i in 0..16 {
-            *ptr1.add(i) = i as u8;
+    for (size, align) in [(64, 8), (8, 8), (32, 256), (16, 32)] {
+        let new_layout = Layout::from_size_align(size, align).unwrap();
+        let pattern = 7_u8;
+        // SAFETY: each successful resize replaces the allocation and updates
+        // the tracked layout; both layouts name nonzero sizes.
+        unsafe {
+            ptr.write_bytes(pattern, layout.size());
+            let resized = allocator.realloc_on_node(ptr, layout, new_layout, 0);
+            if resized.is_null() {
+                allocator.dealloc_on_node(ptr, layout, 0);
+                panic!("NUMA reallocation failed for size {size} and alignment {align}");
+            }
+            ptr = resized;
+            assert!(ptr.addr().is_multiple_of(align));
+            let preserved = core::slice::from_raw_parts(ptr, layout.size().min(size));
+            assert!(preserved.iter().all(|&byte| byte == pattern));
+            layout = new_layout;
         }
-
-        // 2. Reallocate to a larger size
-        let ptr2 = allocator.realloc_on_node(ptr1, layout1, layout2, 0);
-        assert!(!ptr2.is_null());
-
-        // Verify elements are preserved
-        for i in 0..16 {
-            assert_eq!(*ptr2.add(i), i as u8);
-        }
-
-        // 3. Deallocate
-        allocator.dealloc_on_node(ptr2, layout2, 0);
     }
+
+    // SAFETY: the final resize returned this allocation for the tracked layout.
+    unsafe { allocator.dealloc_on_node(ptr, layout, 0) };
 }
 
+#[cfg(feature = "std")]
 #[test]
 fn test_numa_locality_caching_correctness_and_invalidation() {
     // The generation is process-global, while bare `cargo test` runs sibling
@@ -2097,17 +2099,13 @@ fn test_numa_locality_caching_correctness_and_invalidation() {
     // 1. Check initial generation
     let gen_start = get_alloc_generation();
 
-    // 2. Perform a check on a stack address (it will cache it)
+    // 2. A successful check covers the same range and its subranges.
     let data = [0u8; 1024];
-    let is_local1 = verify_numa_locality(data.as_ptr(), data.len(), 0);
-
-    // Second check on same address should hit the cache immediately (generation is same)
-    let is_local2 = verify_numa_locality(data.as_ptr(), data.len(), 0);
-    assert_eq!(is_local1, is_local2);
-
-    // Subset check should also hit the cache
-    let is_local_sub = verify_numa_locality(unsafe { data.as_ptr().add(10) }, 100, 0);
-    assert_eq!(is_local1, is_local_sub);
+    if verify_numa_locality(data.as_ptr(), data.len(), 0) {
+        assert!(verify_numa_locality(data.as_ptr(), data.len(), 0));
+        let subrange = &data[10..110];
+        assert!(verify_numa_locality(subrange.as_ptr(), subrange.len(), 0));
+    }
 
     // 3. Allocate a vector - this should not bump the generation counter immediately
     let vec: AlignedVec<u8, Unaligned> = AlignedVec::with_capacity(10);

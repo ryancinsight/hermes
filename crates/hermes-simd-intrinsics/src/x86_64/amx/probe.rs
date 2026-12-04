@@ -332,6 +332,12 @@ const CACHE_INT8: u8 = 1 << 3;
 fn availability() -> AmxAvailability {
     use core::sync::atomic::Ordering;
 
+    // Tile sessions require std-backed thread-local state. Refuse before
+    // requesting OS permission when this build cannot create a session.
+    if !cfg!(feature = "std") {
+        return AmxAvailability::default();
+    }
+
     let cached = CACHED.load(Ordering::Relaxed);
     let bits = if cached & CACHE_READY == 0 {
         let detected = AmxAvailability::detect();
@@ -385,6 +391,14 @@ pub fn has_amx_int8() -> bool {
 #[cfg(test)]
 mod tests {
     use super::{has_amx_bf16, has_amx_int8, has_amx_tile};
+
+    #[cfg(not(feature = "std"))]
+    #[test]
+    fn minimal_build_does_not_advertise_amx() {
+        assert!(!has_amx_tile());
+        assert!(!has_amx_bf16());
+        assert!(!has_amx_int8());
+    }
 
     /// The per-kernel capabilities are refinements of the tile capability, so
     /// neither can be reported without it. This holds on every host: on one

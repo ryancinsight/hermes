@@ -1,15 +1,52 @@
 # Checklist — active sprint
 
+[Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
+
+
 ## Stable release checklist
 
-Basis `3e382ba2524a`, representative manifest `hermes-simd 0.10.0`. Target 1.0.0. [Backlog item](backlog.md#hermes-stable-qualification).
+Use the [crate and version ladder](backlog.md#hermes-stable-qualification) for
+work scope. Attach a commit SHA, package versions and a run or result to each
+completed box. For target-specific evidence, record the selected backend and
+whether it ran natively, under emulation, or was unavailable. Carry applicable
+missing evidence to the next checkpoint.
 
-- [ ] [patch] Run the precise f32 and f64 scaled SpMV tests named in the ladder. Compare y + alpha*A*x with a scalar reference, including zero alpha and empty rows, for each advertised dispatch path.
-- [ ] [patch] Derive the forward-error bound and document the validated index and overflow behavior in HERMES-SPMV-ERROR-BOUND and HERMES-SPMV-PANICS-DOC. Benchmark supported ISA paths against the scalar kernel.
-- [ ] [major] Execute the scaled_spmv example from the released facade and verify real Leto adoption. Track the Atlas CPU-LANE hardware obligations separately from the local milestone exits.
-- [ ] [patch] **0.10.1 if a dispatch repair is needed.** For scaled CSR accumulation, exercise an empty row between populated rows, zero scale and a nonzero initial destination. Compare every result with the scalar expression for each advertised dispatch path. [Source and baseline](gap_audit.md#incremental-release-baseline).
-- [ ] [major] **1.0.0-beta.1 scope.** Freeze the delivered operation set under ADR 026. Run the example with packaged libraries and check the tails of vector-width batches. Keep hardware claims within the ADR’s supported evidence scope.
-- [ ] [major] **1.0.0-beta.1 → 1.0.0-rc.1 → 1.0.0.** Freeze the supported surface at beta. The external SIMD consumer agrees with scalar CSR on both precisions and the four existing milestone exits pass. Repeat the applicable exits on the exact RC before stable promotion. Run the [release scope](docs/adr/026-release-scope.md) exits and attach reviewed, exact-revision evidence for this member’s [Atlas qualification criteria](https://github.com/ryancinsight/atlas/blob/17b0124a7548ad81e817284afc5cb115c1d1bc78/docs/parity/repositories.json).
+### Current baseline
+
+- [x] Confirm the 0.10.0 runtime cohort, 0.9.0 macro package and the two private members from the registry receipts and reviewed manifests.
+- [x] Reproduce the feature leak on published 0.10.0 with `cargo tree --offline -e features -i hermes-simd-core` in a fresh consumer with facade defaults disabled. Intrinsics still enables the core defaults, including `std` and `mnemosyne-memory`.
+- [x] Locate the three scaled CSR tests and runnable example on the [reviewed default branch](https://github.com/ryancinsight/hermes/tree/897303871b17a22c52560749b13dddffdaa65df0). Record the landed CSR integer overflow witnesses in [#321](https://github.com/ryancinsight/hermes/pull/321).
+
+### 0.10.x patch sprints
+
+- [ ] **0.10.1** — Rerun [the three named tests and the example](backlog.md#M-fused-scaled-spmv) on the candidate. Record native and scalar dispatch evidence, f32/f64 values, tail coverage, empty rows and an untouched destination at zero scale.
+- [ ] **0.10.2** — Deliver the scaled CSR bound, inexact-input tests and two public doctests. Record the independent dense-dot oracle disposition from [#327](https://github.com/ryancinsight/hermes/pull/327).
+- [ ] **0.10.3** — Run per-format overflow controls and single-site mutants. Compare exact sparse test selectors before and after the module split.
+- [ ] **0.10.4** — Verify unpack probes and Bf4/Bf8/INT4 output, scalar fallback and the i686 support decision.
+- [ ] **0.10.5** — Run minimal-feature intrinsics Clippy and a fresh facade consumer. Inspect its feature graph for unexpected `std` or allocator activation. Run the MSRV and the pinned CI toolchain checks.
+- [ ] **0.10.6** — Record the Eunomia/Mnemosyne/Themis/Horae versions, sources and features. Check scalar identity, allocator contracts, affinity restore/refusal and UTC report behavior.
+- [ ] **0.10.7** — Account for the remaining rescue hunks, run independent report ordering and NaN fixtures, and attach the fixed-baseline throughput, allocation and machine-class evidence.
+- [ ] **0.10.8** — Record Leto CSR, Apollo transform, Coeus CPU, CFDrs, Kwavers and Metis handoffs with resolved Hermes source and value assertions. Check installed behavior in addition to workspace builds.
+  - [x] Qualify the Hermes side of the borrowed `u32` CSR bridge with zero-copy storage, exact f32/f64 results on Apple silicon and the scalar backend, and signed-range rejection. The standalone facade fixture used only the `std` feature.
+  - [ ] Exercise this bridge from Leto's actual unsigned storage and retain its fallback for unsupported widths. Use the exact resolved Hermes artifact when recording the product output.
+- [ ] **0.10.9** — Pass SemVer and package rehearsal for every public crate, macro expansion fixtures, examples and book checks, and the Atlas conformance check. Resolve blockers before beta.
+- [ ] **0.10.10+** — Add a checkbox per additional patch with its finding, crate, predecessor and acceptance evidence. A required compatibility break opens a new minor and triggers the same patch ladder and a downstream migration check.
+- [ ] **Macros 0.9.1+** — Qualify external expansion of `runtime_dispatch` and `SparseData`, including generated crate paths and invalid input diagnostics. Record the applicable 0.9.x patch or the 0.9.0 evidence revision before joining the joint beta.
+
+### 1.0.0 qualification
+
+- [ ] **1.0.0-beta.1** — Freeze the reviewed scope and run a fresh consumer with the five packaged prereleases. Repeat the ADR 026 milestone and Atlas handoffs. Record the supported feature, target and MSRV matrix.
+- [ ] **1.0.0-beta.2+** — For each needed beta, identify the fixes and repeat affected package and consumer checks.
+- [ ] **1.0.0-rc.1 / rc.2+** — Repeat the full qualification on each exact RC. Attach required CI, safety applicability, package, differential, property, performance and independent review evidence to [Hermes's Atlas qualification entry](https://github.com/ryancinsight/atlas/blob/main/docs/parity/repositories.json).
+- [ ] **1.0.0** — Verify the stable package cohort and dry runs before release. Verify registry receipts and the installed 1.0.0 consumer after release. Record the final tag, crate checksums, consumer revisions and Atlas pin.
+
+## 0.10.4 packed unpack dispatch
+
+- [x] Share signed INT4 dispatch and scalar tails across public entry points, and widen NEON decoding to 16 packed bytes per iteration.
+- [x] Select x86-64 BF4, BF8 and F4 backends once per call using the full required ISA features. Cover source and destination boundaries, nibble order, and exact floating-point bits.
+- [x] Pass 547 local workspace tests, strict workspace Clippy and x86-64 Linux and Windows compile checks. Pass Linux x86-64 `no_std` library checks with baseline and AVX-512 features.
+- [x] Record paired Apple silicon timings. INT4 decode time fell 44.2% at 4 KiB and 44.1% at 64 KiB, with increases below 0.08 ns at 8 and 16 bytes.
+- [ ] Pass hosted x86-64 runtime checks and review the exact PR revision. [PR #334](https://github.com/ryancinsight/hermes/pull/334)
 
 ## HERMES-MACOS-NATIVE-20261013 [patch]
 
@@ -130,6 +167,13 @@ Basis `3e382ba2524a`, representative manifest `hermes-simd 0.10.0`. Target 1.0.0
       standalone-lock verification.
 - [ ] Obtain independent exact-head review, merge the provider increment, and
       migrate Apollo before closing the consumer blocker.
+
+## Shared Themis affinity
+
+- [x] Require the published Themis 0.11.6 package and lock the matching provider revision.
+- [x] Route exact processor queries and binding on Linux and Windows through Themis. Keep the Windows NUMA coverage policy in Hermes and compute coverage from Themis readback.
+- [x] Compare applied and restored affinities by value. Cover Linux nested refusal, Windows inactive-group refusal, and idempotent explicit restoration.
+- [ ] Verify Linux and Windows hosted affinity behavior and minimal library builds.
 
 ## HS-AVX512-EVIDENCE-STANDARD-2026-08-31 [arch]
 
@@ -673,6 +717,14 @@ Basis `3e382ba2524a`, representative manifest `hermes-simd 0.10.0`. Target 1.0.0
 - [ ] Adopt the provider facade in Kwavers after its consumer tree and lock
       are free; this remains a separate downstream increment.
 
+## 0.10.6 provider and allocator qualification
+
+- [x] Verify one resolved source each for Eunomia 0.12.1 (registry), Mnemosyne 0.10.2 (`e14d388d`), Themis 0.11.5 (`ec424230`), and Horae civil time 0.1.0 (`4679ae3a`). Run the Horae UTC timestamp test on the standalone lock.
+- [x] Use backend resize for equal alignment and the shared copy path for alignment changes. Exercise growth, shrinkage, realignment in both directions, and prefix preservation.
+- [x] Compare a standalone consumer using the global allocator on Apple silicon against main `df17ae7be972`. Nine alternating process pairs with 101 samples per case measured a median 1 MiB → 512 KiB shrink of 7.79 µs → 84 ns. The candidate resized in place in every sample for this workload.
+- [x] Publish Themis 0.11.6 with allocation-free set binding. The Hermes migration and its hosted checks are tracked under [Shared Themis affinity](#shared-themis-affinity). [Themis release](https://github.com/ryancinsight/themis/pull/163)
+- [ ] Verify hosted checks on the exact allocator PR head.
+
 ## HERMES-MNEMOSYNE-PACKAGE-1 [patch] — Owner: Codex
 
 - [x] Bind `mnemosyne` to package `mnemosyne-memory` 0.6.0.
@@ -703,6 +755,15 @@ Basis `3e382ba2524a`, representative manifest `hermes-simd 0.10.0`. Target 1.0.0
       cargo-deny, CodeRabbit, and Greptile are green. Benchmark evidence:
       2m04s compile, 3m19s all-target smoke, 3m18s scoped full timing, and
       9m00s total job time.
+
+## 0.10.7 benchmark report and dense test split
+
+- [x] Parse each report parameter once, share borrowed row and key data across reporting and regression, and copy only failure keys that outlive the input.
+- [x] Check numeric, text and absent parameter order, exact NaN sign fixtures, and duplicate row stability independently of the comparator implementation.
+- [x] Move the last three rescue dispatch tests. Preserve all 26 test leaf names and the dense test binary ID.
+- [x] Compare identical 16,384-row fixtures on Apple silicon in nine alternating baseline/candidate process pairs at `df17ae7be972` and the sprint candidate. Markdown, baseline JSON and regression output match byte-for-byte. Markdown rendering fell from 10.94 ms to 3.93 ms, and timed comparison fell from 5.78 ms to 4.18 ms.
+- [ ] Run hosted CI, then close the rescue and report-oracle items.
+- [ ] Record paired sparse, complex and lane throughput with warmed allocation evidence as required by the release ladder. This change measures reporting and regression only.
 
 ## HS-402 [patch] — Eunomia 0.6 lock convergence (Owner: Codex)
 
@@ -742,3 +803,12 @@ Basis `3e382ba2524a`, representative manifest `hermes-simd 0.10.0`. Target 1.0.0
   `cargo doc -p hermes-simd --no-deps --locked`. CI source policy is updated
   for the default providers and `cargo deny check` passes locally; the PR CI
   rerun remains the merge gate.
+
+## 0.10.5 minimal runtime features
+
+- [x] Disable inherited core defaults on the intrinsics dependency edge. Keep archive validation with the shared `alloc` and `bytecheck` dependency from [PR #335](https://github.com/ryancinsight/hermes/pull/335).
+- [x] Use shared Eunomia scalar FMA and square-root routines. Keep half-even rounding and test-only standard-library access with defaults disabled.
+- [x] Check the four facade configurations on Rust 1.95.0: minimal, `std` only, `mnemosyne-memory` only, and defaults. Pass strict minimal intrinsics Clippy on Apple silicon and x86-64 Linux. Pass all 487 native minimal facade and intrinsics tests.
+- [x] Compile the facade for `aarch64-unknown-none` with defaults disabled using nightly `build-std=core,alloc`. Add the bare-metal check to the pinned stable CI job.
+- [x] Compare an external facade consumer against main `1e1b7aee03a5e` with defaults disabled and identical Rust 1.97.0 release settings. An aligned vector allocation and SIMD sum give 3.5 in both builds. With the combined dependency lock, the graph falls from 47 to 29 packages including the fixture, and the stripped Apple-silicon executable falls from 419,584 to 319,040 bytes.
+- [ ] Verify the hosted checks and repeat the external consumer check on the packaged release cohort.

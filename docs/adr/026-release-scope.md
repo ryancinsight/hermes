@@ -5,8 +5,9 @@
 Accepted (2026-11-13)
 
 Revised 2026-11-13: the fused scaled CSR row moved from in scope to delivered
-once `spmv_scaled_csr` and the `scaled_spmv` example landed; the four
-`M-fused-scaled-spmv` exit checks pass.
+once [`spmv_scaled_csr` (#291)](https://github.com/ryancinsight/hermes/pull/291)
+and the [`scaled_spmv` example (#292)](https://github.com/ryancinsight/hermes/pull/292)
+landed. The four `M-fused-scaled-spmv` exit checks pass.
 
 ## Context
 

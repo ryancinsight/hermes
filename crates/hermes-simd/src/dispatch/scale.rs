@@ -85,6 +85,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::super::scale;
+    use alloc::vec::Vec;
 
     #[test]
     fn scale_matches_scalar_reference_across_tail_sizes() {

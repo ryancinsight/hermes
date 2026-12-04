@@ -24,27 +24,21 @@ adapter:
 - **Topology**: consumers that need node counts, distances, or processor maps
   use `themis::CpuTopology` directly.
 
+Both allocator paths resize through their native reallocation operation when
+the old and new alignments match. An alignment change allocates a replacement
+on the requested node, copies the common prefix, and frees the old block after
+success. A move or shrink advances the residency cache generation because the
+old address or tail can be released.
+
 ### 2. Thread Affinity Binding
 
-Revision 2026-09-01: the Windows mechanism recorded here originally read the
-node's processor mask from `GetNumaNodeProcessorMask` and applied it with
-`SetThreadAffinityMask`. Both halves are superseded below; see the revision
-history for the driving evidence.
-
-- `NumaBinding` acts as an RAII guard that temporarily pins the executing thread to a specific NUMA node.
-  - **Linux**: Uses `numa_bind` with configured node masks.
-  - **Windows**: Uses `SetThreadGroupAffinity` over the node's processor set as
-    Themis reports it (`CpuTopology::numa_nodes()[i].processors`,
-    group-flattened as `group * 64 + number`). Themis's
-    `ProcessorAffinityGroups` partitions that set into native masks and selects
-    the deterministic largest group. Hermes owns only active-host validation
-    and the mechanism that applies affinity; it neither reconstructs the masks
-    nor asks the operating system a second question about node membership.
-- Restoring the old affinity mask on drop ensures thread pinning does not leak outside of the compute phase.
-- One `SetThreadGroupAffinity` call names one processor group, so a node whose
-  processors span several groups cannot be bound whole. The guard binds the
-  group holding the largest share of the node and reports the shortfall through
-  `NumaBindingCoverage`, rather than truncating silently.
+`NumaBinding` temporarily pins the calling thread to a NUMA node. Linux uses
+`numa_bind` when the optional libnuma backend is enabled. On Windows Hermes
+takes the node's processor set from `themis::CpuTopology`, selects the largest
+group with `ProcessorAffinityGroups`, and sends that group mask to
+`themis::bind_current_thread_to`. It reports coverage from the effective mask
+Themis reads back. A scope exit on the binding thread restores the previous mask
+reported by Themis.
 
 ### 3. Memory Residency Verification
 

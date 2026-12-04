@@ -49,12 +49,12 @@ macro_rules! impl_scalar_float_kernel {
 
             #[inline(always)]
             unsafe fn fmadd(a: Self::Vector, b: Self::Vector, c: Self::Vector) -> Self::Vector {
-                core::array::from_fn(|i| a[i].mul_add(b[i], c[i]))
+                core::array::from_fn(|i| eunomia::NumericElement::scalar_fmadd(a[i], b[i], c[i]))
             }
 
             #[inline(always)]
             unsafe fn fmsub(a: Self::Vector, b: Self::Vector, c: Self::Vector) -> Self::Vector {
-                core::array::from_fn(|i| a[i].mul_add(b[i], -c[i]))
+                core::array::from_fn(|i| eunomia::NumericElement::scalar_fmadd(a[i], b[i], -c[i]))
             }
 
             #[inline(always)]
@@ -64,12 +64,12 @@ macro_rules! impl_scalar_float_kernel {
 
             #[inline(always)]
             unsafe fn sqrt(a: Self::Vector) -> Self::Vector {
-                core::array::from_fn(|i| a[i].sqrt())
+                core::array::from_fn(|i| eunomia::NumericElement::sqrt(a[i]))
             }
 
             #[inline(always)]
             unsafe fn recip_sqrt(a: Self::Vector) -> Self::Vector {
-                core::array::from_fn(|i| (1.0 as $ty) / a[i].sqrt())
+                core::array::from_fn(|i| (1.0 as $ty) / eunomia::NumericElement::sqrt(a[i]))
             }
 
             #[inline(always)]
@@ -119,7 +119,7 @@ macro_rules! impl_scalar_float_kernel {
             ) -> Self::Vector {
                 core::array::from_fn(|i| {
                     if mask[i] {
-                        a[i].mul_add(b[i], c[i])
+                        eunomia::NumericElement::scalar_fmadd(a[i], b[i], c[i])
                     } else {
                         c[i]
                     }

@@ -8,6 +8,7 @@ impl_scalar_float_kernel!(f32, 4, 31, 0xFFFF_FFFF_u32);
 #[cfg(test)]
 mod tests {
     use crate::Scalar;
+    use alloc::{vec, vec::Vec};
     use hermes_simd_core::align::Unaligned;
     use hermes_simd_core::execution::Unmasked;
     use hermes_simd_core::view::SimdView;
@@ -113,6 +114,7 @@ mod tests {
     /// checked against an independent dense reference.
     mod spmv {
         use crate::Scalar;
+        use alloc::{vec, vec::Vec};
         use hermes_simd_core::sparse::{
             CsrData, DenseWithMaskData, SellPData, SparseSpMv, SparseView, ValidatedData,
         };
@@ -252,6 +254,7 @@ mod tests {
     /// guards that keep the CSR gather sound on an unvalidated view.
     mod ops {
         use crate::Scalar;
+        use alloc::{vec, vec::Vec};
         use hermes_simd_core::sparse::{CsrData, DenseWithMaskData, SparseOps, SparseView};
 
         #[test]
@@ -354,6 +357,7 @@ mod tests {
     /// scalar remainder (`Scalar` uses `chunk_size = 16`).
     mod reduce {
         use crate::Scalar;
+        use alloc::vec::Vec;
         use hermes_simd_core::ops::{Dot, Sum};
         use hermes_simd_core::{SimdView, Unaligned, Unmasked};
 
@@ -396,6 +400,7 @@ mod tests {
     /// size that exercises the tiled body plus the row/column remainders.
     mod tiling {
         use crate::Scalar;
+        use alloc::{vec, vec::Vec};
         use hermes_simd_core::tiling::{
             tiled_dot, tiled_gemm, tiled_gemv, TilingPolicy, TilingStrategy,
         };
