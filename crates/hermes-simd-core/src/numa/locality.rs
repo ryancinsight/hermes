@@ -62,12 +62,10 @@ static ALLOC_GENERATION: CacheAlignedAtomicU64 =
 
 /// Bump the global allocation generation counter.
 ///
-/// This invalidates thread-local locality cache entries, preventing stale cache hits
-/// when virtual memory addresses are deallocated and subsequently reallocated.
-///
-/// `Release` publishes the dealloc that precedes the bump; the paired `Acquire`
-/// load in [`get_alloc_generation`] establishes the happens-before required for a
-/// reader to never trust a cache entry tagged with a superseded generation.
+/// This invalidates observations tagged with an older allocation epoch. Hermes
+/// advances the epoch before deallocation and after a successful move or shrink.
+/// Release/Acquire orders epoch publication; callers still synchronize allocation
+/// lifetimes. External allocation reuse and OS page migration are not tracked.
 #[inline]
 pub fn bump_alloc_generation() {
     #[cfg(feature = "std")]
@@ -94,10 +92,27 @@ pub fn get_alloc_generation() -> u64 {
 
 /// Verify if the physical memory backing a pointer range is resident on a specific node.
 ///
-/// With `std`, successful checks also cover contained ranges on the same node
-/// until the allocation generation changes. Failed checks are retried.
+/// With `std`, successful native observations also cover contained ranges on the
+/// same node until the allocation generation changes. This is a heuristic, not
+/// a guarantee against external allocation reuse or OS page migration.
+/// Failed or unknown native checks are retried. Unsupported configurations retain
+/// the legacy permissive result without caching any observation.
+/// Empty ranges are accepted; null or overflowing nonempty ranges are rejected.
 #[must_use]
 pub fn verify_numa_locality(ptr: *const u8, size: usize, expected_node: u32) -> bool {
+    if size == 0 {
+        return true;
+    }
+    if ptr.is_null() || (ptr as usize).checked_add(size).is_none() {
+        return false;
+    }
+    if !cfg!(all(
+        not(miri),
+        any(windows, all(target_os = "linux", feature = "libnuma"))
+    )) {
+        return true;
+    }
+
     #[cfg(feature = "std")]
     {
         verify_numa_locality_cached(
@@ -123,7 +138,15 @@ fn verify_numa_locality_cached(
     generation: u64,
     probe: impl FnOnce() -> bool,
 ) -> bool {
-    let ptr_end = ptr_start.saturating_add(size);
+    if size == 0 {
+        return true;
+    }
+    if ptr_start == 0 {
+        return false;
+    }
+    let Some(ptr_end) = ptr_start.checked_add(size) else {
+        return false;
+    };
     let cached = LOCALITY_CACHE.with(|cache| {
         cache.borrow().entries.iter().flatten().any(|entry| {
             entry.node == expected_node
@@ -159,145 +182,237 @@ fn verify_numa_locality_cached(
     true
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "The cfg-exclusive Windows and Linux FFI paths share one page-query contract boundary"
-)]
-fn verify_numa_locality_os(ptr: *const u8, size: usize, expected_node: u32) -> bool {
-    #[cfg(target_os = "windows")]
-    unsafe {
-        use core::ffi::c_void;
-        #[repr(C)]
-        #[derive(Copy, Clone)]
-        struct PsapiWorkingSetExInformation {
-            virtual_address: *mut c_void,
-            virtual_attributes: usize,
-        }
-        extern "system" {
-            fn GetCurrentProcess() -> *mut c_void;
-            fn K32QueryWorkingSetEx(hProcess: *mut c_void, pv: *mut c_void, cb: u32) -> i32;
-        }
-        const CHUNK_SIZE: usize = 64;
-        let page_size = 4096;
-        let start_page = (ptr as usize) & !(page_size - 1);
-        let end_page = ((ptr as usize) + size + page_size - 1) & !(page_size - 1);
-        let pages_count = (end_page - start_page) / page_size;
-        if pages_count == 0 {
-            return true;
-        }
-
-        let mut info_arr = [PsapiWorkingSetExInformation {
-            virtual_address: core::ptr::null_mut(),
-            virtual_attributes: 0,
-        }; CHUNK_SIZE];
-
-        let mut checked = 0;
-        while checked < pages_count {
-            let chunk_len = core::cmp::min(pages_count - checked, CHUNK_SIZE);
-            for i in 0..chunk_len {
-                info_arr[i].virtual_address =
-                    (start_page + (checked + i) * page_size) as *mut c_void;
-                info_arr[i].virtual_attributes = 0;
-            }
-            let cb = (chunk_len * core::mem::size_of::<PsapiWorkingSetExInformation>()) as u32;
-            let res = K32QueryWorkingSetEx(
-                GetCurrentProcess(),
-                info_arr.as_mut_ptr().cast::<c_void>(),
-                cb,
-            );
-            if res != 0 {
-                for i in 0..chunk_len {
-                    let flags = info_arr[i].virtual_attributes;
-                    let valid = (flags & 1) != 0;
-                    if valid {
-                        let node = (flags >> 16) & 0x3F;
-                        if node as u32 != expected_node {
-                            return false;
-                        }
-                    }
-                }
-            } else {
-                return false;
-            }
-            checked += chunk_len;
-        }
-        true
+#[cfg(any(
+    all(test, feature = "std"),
+    all(not(miri), any(windows, all(target_os = "linux", feature = "libnuma")))
+))]
+fn page_span(start: usize, size: usize, page_size: usize) -> Option<(usize, usize)> {
+    if page_size == 0 {
+        return None;
     }
+    if size == 0 {
+        return Some((0, 0));
+    }
+    if start == 0 {
+        return None;
+    }
+    let end = start.checked_add(size)?;
+    let first = start / page_size;
+    let last = (end - 1) / page_size;
+    Some((first * page_size, last - first + 1))
+}
 
-    #[cfg(all(target_os = "linux", feature = "libnuma"))]
-    unsafe {
-        #[link(name = "numa")]
-        extern "C" {
-            fn move_pages(
-                pid: i32,
-                count: usize,
-                pages: *const *mut core::ffi::c_void,
-                nodes: *const i32,
-                status: *mut i32,
-                flags: i32,
-            ) -> i32;
+#[cfg(any(
+    all(test, feature = "std"),
+    all(target_os = "linux", feature = "libnuma", not(miri))
+))]
+fn linux_page_local(status: i32, expected_node: u32) -> bool {
+    u32::try_from(status) == Ok(expected_node)
+}
+
+#[cfg(any(all(test, feature = "std"), all(windows, not(miri))))]
+fn windows_page_local(flags: usize, expected_node: u32) -> bool {
+    flags & 1 != 0 && ((flags >> 16) & 0x3f) == expected_node as usize
+}
+
+#[cfg(all(windows, not(miri)))]
+fn verify_numa_locality_os(ptr: *const u8, size: usize, expected_node: u32) -> bool {
+    use core::ffi::c_void;
+    #[repr(C)]
+    #[derive(Copy, Clone)]
+    struct WorkingSetEntry {
+        virtual_address: *mut c_void,
+        virtual_attributes: usize,
+    }
+    // SYSTEM_INFO starts with a four-byte union (OEM ID or two WORDs).
+    #[repr(C)]
+    struct SystemInfo {
+        processor: u32,
+        page_size: u32,
+        minimum_address: *mut c_void,
+        maximum_address: *mut c_void,
+        active_processor_mask: usize,
+        number_of_processors: u32,
+        processor_type: u32,
+        allocation_granularity: u32,
+        processor_level: u16,
+        processor_revision: u16,
+    }
+    extern "system" {
+        fn GetSystemInfo(info: *mut SystemInfo);
+        fn GetCurrentProcess() -> *mut c_void;
+        fn K32QueryWorkingSetEx(process: *mut c_void, entries: *mut c_void, bytes: u32) -> i32;
+    }
+    const CHUNK_SIZE: usize = 64;
+    let mut info = core::mem::MaybeUninit::<SystemInfo>::uninit();
+    // SAFETY: the repr(C) structure matches SYSTEM_INFO; the call fills it.
+    unsafe { GetSystemInfo(info.as_mut_ptr()) };
+    let page_size = unsafe { info.assume_init() }.page_size as usize;
+    let Some((start_page, pages_count)) = page_span(ptr as usize, size, page_size) else {
+        return false;
+    };
+    let mut entries = [WorkingSetEntry {
+        virtual_address: core::ptr::null_mut(),
+        virtual_attributes: 0,
+    }; CHUNK_SIZE];
+    let mut checked = 0;
+    while checked < pages_count {
+        let chunk_len = core::cmp::min(pages_count - checked, CHUNK_SIZE);
+        for (offset, entry) in entries[..chunk_len].iter_mut().enumerate() {
+            entry.virtual_address = (start_page + (checked + offset) * page_size) as *mut c_void;
+            entry.virtual_attributes = 0;
         }
-        const CHUNK_SIZE: usize = 64;
-        let page_size = 4096;
-        let start_page = (ptr as usize) & !(page_size - 1);
-        let end_page = ((ptr as usize) + size + page_size - 1) & !(page_size - 1);
-        let pages_count = (end_page - start_page) / page_size;
-        if pages_count == 0 {
-            return true;
+        let bytes = (chunk_len * core::mem::size_of::<WorkingSetEntry>()) as u32;
+        // SAFETY: the buffer contains chunk_len initialized ABI-compatible
+        // entries. The OS queries their addresses without dereferencing them here.
+        let result = unsafe {
+            K32QueryWorkingSetEx(GetCurrentProcess(), entries.as_mut_ptr().cast(), bytes)
+        };
+        if result == 0
+            || !entries[..chunk_len]
+                .iter()
+                .all(|entry| windows_page_local(entry.virtual_attributes, expected_node))
+        {
+            return false;
         }
+        checked += chunk_len;
+    }
+    true
+}
 
-        let mut pages_arr = [core::ptr::null_mut(); CHUNK_SIZE];
-        let mut status_arr = [0i32; CHUNK_SIZE];
-
-        let mut checked = 0;
-        while checked < pages_count {
-            let chunk_len = core::cmp::min(pages_count - checked, CHUNK_SIZE);
-            for i in 0..chunk_len {
-                pages_arr[i] = (start_page + (checked + i) * page_size) as *mut core::ffi::c_void;
-            }
-            let res = move_pages(
+#[cfg(all(target_os = "linux", feature = "libnuma", not(miri)))]
+fn verify_numa_locality_os(ptr: *const u8, size: usize, expected_node: u32) -> bool {
+    use core::ffi::c_void;
+    #[link(name = "numa")]
+    extern "C" {
+        fn move_pages(
+            pid: i32,
+            count: usize,
+            pages: *const *mut c_void,
+            nodes: *const i32,
+            status: *mut i32,
+            flags: i32,
+        ) -> i32;
+    }
+    extern "C" {
+        fn getpagesize() -> i32;
+    }
+    const CHUNK_SIZE: usize = 64;
+    // SAFETY: getpagesize takes no arguments and has no caller preconditions.
+    let Ok(page_size) = usize::try_from(unsafe { getpagesize() }) else {
+        return false;
+    };
+    let Some((start_page, pages_count)) = page_span(ptr as usize, size, page_size) else {
+        return false;
+    };
+    let mut pages = [core::ptr::null_mut(); CHUNK_SIZE];
+    let mut statuses = [-1i32; CHUNK_SIZE];
+    let mut checked = 0;
+    while checked < pages_count {
+        let chunk_len = core::cmp::min(pages_count - checked, CHUNK_SIZE);
+        for (offset, address) in pages[..chunk_len].iter_mut().enumerate() {
+            *address = (start_page + (checked + offset) * page_size) as *mut c_void;
+        }
+        statuses[..chunk_len].fill(-1);
+        // SAFETY: both buffers cover chunk_len entries; a null nodes pointer
+        // requests observation only, with no page migration.
+        let result = unsafe {
+            move_pages(
                 0,
                 chunk_len,
-                pages_arr.as_ptr(),
+                pages.as_ptr(),
                 core::ptr::null(),
-                status_arr.as_mut_ptr(),
+                statuses.as_mut_ptr(),
                 0,
-            );
-            if res >= 0 {
-                for i in 0..chunk_len {
-                    let node = status_arr[i];
-                    if node >= 0 && node as u32 != expected_node {
-                        return false;
-                    }
-                }
-            } else {
-                return false;
-            }
-            checked += chunk_len;
+            )
+        };
+        if result != 0
+            || !statuses[..chunk_len]
+                .iter()
+                .all(|&status| linux_page_local(status, expected_node))
+        {
+            return false;
         }
-        return true;
+        checked += chunk_len;
     }
+    true
+}
 
-    #[cfg(all(target_os = "linux", not(feature = "libnuma")))]
-    {
-        let _ = ptr;
-        let _ = size;
-        let _ = expected_node;
-        true
-    }
-
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    {
-        let _ = ptr;
-        let _ = size;
-        let _ = expected_node;
-        true
-    }
+#[cfg(not(all(
+    not(miri),
+    any(windows, all(target_os = "linux", feature = "libnuma"))
+)))]
+fn verify_numa_locality_os(_ptr: *const u8, _size: usize, _expected_node: u32) -> bool {
+    false
 }
 
 #[cfg(all(test, feature = "std"))]
 mod tests {
-    use super::verify_numa_locality_cached;
+    use super::{linux_page_local, page_span, verify_numa_locality_cached, windows_page_local};
+
+    #[test]
+    fn native_status_must_report_local_residency() {
+        for status in [-1, -2, -14, 1] {
+            assert!(!linux_page_local(status, 0));
+        }
+        assert!(linux_page_local(0, 0));
+        assert!(!windows_page_local(0, 0));
+        assert!(!windows_page_local(1 << 16, 1));
+        assert!(!windows_page_local((1 << 16) | 1, 0));
+        assert!(windows_page_local((1 << 16) | 1, 1));
+    }
+
+    #[test]
+    fn page_spans_are_checked_and_use_native_granularity() {
+        for page in [4096, 16384, 65536] {
+            assert_eq!(page_span(page + 1, page - 1, page), Some((page, 1)));
+            assert_eq!(page_span(page + 1, page, page), Some((page, 2)));
+            assert_eq!(page_span(page, page * 65, page), Some((page, 65)));
+            assert_eq!(page_span(usize::MAX - 7, 16, page), None);
+        }
+        assert_eq!(page_span(0, 0, 4096), Some((0, 0)));
+        assert_eq!(page_span(0, 1, 4096), None);
+    }
+
+    #[test]
+    fn invalid_and_empty_ranges_never_probe() {
+        assert!(verify_numa_locality_cached(0, 0, 0, 0, || panic!("empty")));
+        assert!(!verify_numa_locality_cached(0, 1, 0, 0, || panic!("null")));
+        assert!(!verify_numa_locality_cached(
+            usize::MAX - 7, 16, 0, 0, || panic!("overflow")
+        ));
+    }
+
+    #[test]
+    fn resize_epoch_and_extent_bound_cached_evidence() {
+        let start = 0x1000;
+        let page = 0x1000;
+        assert!(verify_numa_locality_cached(start, page, 0, 10, || true));
+        assert!(!verify_numa_locality_cached(start, page * 2, 0, 10, || false));
+        assert!(verify_numa_locality_cached(start, page * 2, 0, 10, || true));
+        assert!(!verify_numa_locality_cached(start + page, page, 0, 11, || false));
+    }
+
+    #[test]
+    fn reentrant_probe_and_generation_change_are_safe() {
+        assert!(verify_numa_locality_cached(0x1000, 0x1000, 0, 10, || {
+            verify_numa_locality_cached(0x2000, 0x1000, 0, 11, || true)
+        }));
+        assert!(!verify_numa_locality_cached(0x1000, 0x1000, 0, 11, || false));
+    }
+
+    #[test]
+    #[cfg(not(all(
+        not(miri),
+        any(windows, all(target_os = "linux", feature = "libnuma"))
+    )))]
+    fn unsupported_fallback_does_not_cache() {
+        let data = [0_u8; 8];
+        assert!(super::verify_numa_locality(data.as_ptr(), data.len(), 0));
+        assert!(super::LOCALITY_CACHE.with(|cache| {
+            cache.borrow().entries.iter().all(Option::is_none)
+        }));
+    }
 
     #[test]
     fn failed_check_does_not_cover_a_local_subrange() {
