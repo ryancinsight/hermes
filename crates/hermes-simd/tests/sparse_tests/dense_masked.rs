@@ -37,6 +37,46 @@ fn test_spmv_dense_masked_word_boundary_rows() {
     assert_eq!(y, want);
 }
 
+#[test]
+fn test_spmv_dense_masked_skips_empty_groups_and_preserves_accumulation() {
+    let (nrows, ncols) = (4, 259);
+    let mut bits = vec![false; nrows * ncols];
+    for column in [1, 2, 66, 257] {
+        bits[ncols + column] = true;
+    }
+    bits[2 * ncols + 64..2 * ncols + 128].fill(true);
+    bits[3 * ncols + 1..].fill(true);
+
+    let values: Vec<f32> = bits
+        .iter()
+        .enumerate()
+        .map(|(i, &active)| {
+            if active {
+                (i % 7) as f32 + 1.0
+            } else {
+                f32::NAN
+            }
+        })
+        .collect();
+    let mut x: Vec<f32> = (0..ncols).map(|i| (i % 3) as f32 + 1.0).collect();
+    x[0] = f32::NAN;
+    let mask = PackedMask::from_bools(&bits);
+    let data = DenseWithMaskData::new(&values, mask.as_view(), nrows, ncols);
+    let mut actual = [1.0f32, 2.0, 3.0, 4.0];
+    let mut expected = actual;
+    for (row, output) in expected.iter_mut().enumerate() {
+        for column in 0..ncols {
+            let index = row * ncols + column;
+            if bits[index] {
+                *output += values[index] * x[column];
+            }
+        }
+    }
+
+    spmv_dense_masked(data, &x, &mut actual);
+    assert_eq!(actual, expected);
+}
+
 fn assert_dense_masked_short_rows<T: SimdOps + FloatElement>() {
     const WIDTHS: [usize; 6] = [3, 4, 5, 6, 7, 15];
     const NROWS: usize = 3;

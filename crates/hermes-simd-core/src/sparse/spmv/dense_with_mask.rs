@@ -7,6 +7,34 @@ use crate::mask::PackedMask;
 use crate::scalar::Scalar;
 use crate::sparse::{DenseWithMask, DenseWithMaskData, SparseView};
 
+/// Accumulate one full vector into its assigned reduction lane group.
+///
+/// # Safety
+/// The backend must be executable. Both pointers must expose a full vector
+/// and `mask_bits` may select only lanes within that vector.
+#[inline(always)]
+unsafe fn accumulate_chunk<T, Arch>(
+    values: *const T,
+    x: *const T,
+    mask_bits: u64,
+    acc: Arch::Vector,
+) -> Arch::Vector
+where
+    T: Scalar,
+    Arch: SimdLoadStore<T> + SimdArith<T> + SimdMask<T>,
+{
+    // SAFETY: inputs expose full vectors and the mask is bounded by the caller.
+    unsafe {
+        let mask = Arch::mask_from_bitmask(mask_bits);
+        Arch::masked_fmadd(
+            Arch::masked_load_unaligned(values, mask, Arch::zero()),
+            Arch::load_unaligned(x),
+            acc,
+            mask,
+        )
+    }
+}
+
 #[inline(always)]
 unsafe fn full_chunk_sum<T, Arch>(
     values: &[T],
@@ -20,73 +48,53 @@ where
     Arch: SimdLoadStore<T> + SimdArith<T> + SimdMask<T>,
 {
     let lane_count = Arch::LANE_COUNT;
-    // SAFETY: the caller provides `values` and `x` with at least `simd_len`
-    // elements, and `simd_len` is an exact multiple of LANE_COUNT. The mask
+    let group_lanes = lane_count * 4;
+    let lane_mask = u64::MAX >> (64 - lane_count);
+    let values = values.as_ptr();
+    let x = x.as_ptr();
+
+    // SAFETY: both input slices provide simd_len elements. The loop bounds
+    // keep each pointer addition and full load inside those slices. The mask
     // shape was validated at operation entry.
     unsafe {
-        let zero_vec = Arch::zero();
-        let mut acc_vec0 = zero_vec;
-        let mut acc_vec1 = zero_vec;
-        let mut acc_vec2 = zero_vec;
-        let mut acc_vec3 = zero_vec;
+        let mut acc0 = Arch::zero();
+        let mut acc1 = Arch::zero();
+        let mut acc2 = Arch::zero();
+        let mut acc3 = Arch::zero();
 
-        let unroll_len = (simd_len / (lane_count * 4)) * (lane_count * 4);
-        let mut j = 0usize;
-        while j < unroll_len {
-            let mask0 =
-                Arch::mask_from_bitmask(mask.lane_bits_in_bounds(row_offset + j, lane_count));
-            acc_vec0 = Arch::masked_fmadd(
-                Arch::masked_load_unaligned(values[j..].as_ptr(), mask0, zero_vec),
-                Arch::load_unaligned(x[j..].as_ptr()),
-                acc_vec0,
-                mask0,
-            );
-
-            let mask1 = Arch::mask_from_bitmask(
-                mask.lane_bits_in_bounds(row_offset + j + lane_count, lane_count),
-            );
-            acc_vec1 = Arch::masked_fmadd(
-                Arch::masked_load_unaligned(values[j + lane_count..].as_ptr(), mask1, zero_vec),
-                Arch::load_unaligned(x[j + lane_count..].as_ptr()),
-                acc_vec1,
-                mask1,
-            );
-
-            let mask2 = Arch::mask_from_bitmask(
-                mask.lane_bits_in_bounds(row_offset + j + lane_count * 2, lane_count),
-            );
-            acc_vec2 = Arch::masked_fmadd(
-                Arch::masked_load_unaligned(values[j + lane_count * 2..].as_ptr(), mask2, zero_vec),
-                Arch::load_unaligned(x[j + lane_count * 2..].as_ptr()),
-                acc_vec2,
-                mask2,
-            );
-
-            let mask3 = Arch::mask_from_bitmask(
-                mask.lane_bits_in_bounds(row_offset + j + lane_count * 3, lane_count),
-            );
-            acc_vec3 = Arch::masked_fmadd(
-                Arch::masked_load_unaligned(values[j + lane_count * 3..].as_ptr(), mask3, zero_vec),
-                Arch::load_unaligned(x[j + lane_count * 3..].as_ptr()),
-                acc_vec3,
-                mask3,
-            );
-            j += lane_count * 4;
+        let unroll_len = (simd_len / group_lanes) * group_lanes;
+        for j in (0..unroll_len).step_by(group_lanes) {
+            let offset = row_offset + j;
+            let [bits0, bits1, bits2, bits3] = if group_lanes <= 64 {
+                // One extraction also handles a group straddling mask words.
+                let group = mask.lane_bits_in_bounds(offset, group_lanes);
+                if group == 0 {
+                    continue;
+                }
+                core::array::from_fn(|i| (group >> (i * lane_count)) & lane_mask)
+            } else {
+                // Wider backends still use one window per full vector.
+                core::array::from_fn(|i| {
+                    mask.lane_bits_in_bounds(offset + i * lane_count, lane_count)
+                })
+            };
+            acc0 = accumulate_chunk::<T, Arch>(values.add(j), x.add(j), bits0, acc0);
+            let j1 = j + lane_count;
+            acc1 = accumulate_chunk::<T, Arch>(values.add(j1), x.add(j1), bits1, acc1);
+            let j2 = j + lane_count * 2;
+            acc2 = accumulate_chunk::<T, Arch>(values.add(j2), x.add(j2), bits2, acc2);
+            let j3 = j + lane_count * 3;
+            acc3 = accumulate_chunk::<T, Arch>(values.add(j3), x.add(j3), bits3, acc3);
         }
 
-        let mut acc_vec = Arch::add(Arch::add(acc_vec0, acc_vec1), Arch::add(acc_vec2, acc_vec3));
-        while j < simd_len {
-            let chunk_mask =
-                Arch::mask_from_bitmask(mask.lane_bits_in_bounds(row_offset + j, lane_count));
-            acc_vec = Arch::masked_fmadd(
-                Arch::masked_load_unaligned(values[j..].as_ptr(), chunk_mask, zero_vec),
-                Arch::load_unaligned(x[j..].as_ptr()),
-                acc_vec,
-                chunk_mask,
-            );
-            j += lane_count;
+        let mut acc = Arch::add(Arch::add(acc0, acc1), Arch::add(acc2, acc3));
+        for j in (unroll_len..simd_len).step_by(lane_count) {
+            let bits = mask.lane_bits_in_bounds(row_offset + j, lane_count);
+            if bits != 0 {
+                acc = accumulate_chunk::<T, Arch>(values.add(j), x.add(j), bits, acc);
+            }
         }
-        acc_vec
+        acc
     }
 }
 
