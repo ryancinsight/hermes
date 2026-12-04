@@ -73,7 +73,7 @@ fn unpack_pairs<D: Copy>(packed: &[u8], unpacked: &mut [D], decode: impl Fn(u8) 
 }
 
 #[inline]
-fn exact_bf16(value: f32) -> Bf16 {
+fn narrow_exactly(value: f32) -> Bf16 {
     // The provider widens Bf4/Bf8 exactly and the resulting bits fit in
     // Bf16. Taking the high word preserves signed zeros and NaN payloads.
     let [_, _, low, high] = value.to_bits().to_le_bytes();
@@ -88,7 +88,7 @@ pub fn unpack_bf8_to_bf16(packed: &[Bf8], unpacked: &mut [Bf16]) {
         unpacked,
         avx512::unpack_bf8_to_bf16,
         avx2::unpack_bf8_to_bf16,
-        |input, output| unpack_items(input, output, |value| exact_bf16(value.to_f32())),
+        |input, output| unpack_items(input, output, |value| narrow_exactly(value.to_f32())),
     );
 }
 
@@ -100,7 +100,7 @@ pub fn unpack_bf4_to_bf16(packed: &[Bf4], unpacked: &mut [Bf16]) {
         unpacked,
         avx512::unpack_bf4_to_bf16,
         avx2::unpack_bf4_to_bf16,
-        |input, output| unpack_items(input, output, |value| exact_bf16(value.to_f32())),
+        |input, output| unpack_items(input, output, |value| narrow_exactly(value.to_f32())),
     );
 }
 
@@ -115,7 +115,7 @@ pub fn unpack_packed_bf4_to_bf16(packed: &[u8], unpacked: &mut [Bf16]) {
         |input, output| {
             unpack_pairs(input, output, |byte| {
                 let (lo, hi) = Bf4::unpack_pair(byte);
-                [exact_bf16(lo.to_f32()), exact_bf16(hi.to_f32())]
+                [narrow_exactly(lo.to_f32()), narrow_exactly(hi.to_f32())]
             });
         },
     );
