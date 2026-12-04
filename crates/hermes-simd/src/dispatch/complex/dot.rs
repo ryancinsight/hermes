@@ -7,7 +7,7 @@ use hermes_simd_core::{
     view::SimdError,
 };
 
-use super::{complex_mul_vector, mul_pair, MAX_STACK_LANES};
+use super::{complex_mul_vector, fold_complex_accumulator, mul_pair};
 
 /// Computes an interleaved complex dot product using architecture `A`.
 ///
@@ -91,11 +91,7 @@ where
     let mut re = T::ZERO;
     let mut im = T::ZERO;
 
-    if lanes >= 2 && lanes & 1 == 0 && offset + lanes <= a.len() {
-        assert!(
-            lanes <= MAX_STACK_LANES,
-            "SIMD lane count exceeds stack buffer"
-        );
+    if lanes >= 2 && lanes & 1 == 0 && lanes <= a.len() {
         // Two independent accumulators break the loop-carried add dependency
         // so consecutive FMAs can overlap in the pipeline.
         // SAFETY: feature availability is guaranteed by the dispatching caller.
@@ -124,18 +120,7 @@ where
             offset += lanes;
         }
         // SAFETY: same feature contract as above.
-        let acc = unsafe { A::add(acc0, acc1) };
-
-        // Single spill: fold even lanes into re, odd lanes into im.
-        let mut buf = [T::ZERO; MAX_STACK_LANES];
-        // SAFETY: buf holds at least `lanes` elements (asserted above).
-        unsafe { A::store_unaligned(buf.as_mut_ptr(), acc) };
-        let mut lane = 0usize;
-        while lane < lanes {
-            re = re + buf[lane];
-            im = im + buf[lane + 1];
-            lane += 2;
-        }
+        (re, im) = unsafe { fold_complex_accumulator::<T, A>(A::add(acc0, acc1)) };
     }
 
     let mut lane = offset;

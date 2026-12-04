@@ -25,6 +25,11 @@
   exact widened multiplication. Both paths reduce the sum with one
   conditional subtraction and accept noncanonical inputs.
 
+- `hermes-simd` processes two real input registers per complex dot
+  iteration while preserving the order of floating-point additions.
+  Real and complex dot kernels share a single-register reduction that
+  uses the backend lane bound and initializes only the stored lanes.
+
 ## Chrono advisory — Unreleased
 
 - [patch] Use Horae for the benchmark's UTC timestamp and reuse its display
