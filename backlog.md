@@ -195,6 +195,7 @@ The version ladder above schedules its qualification and the supporting crate wo
 <a id="HERMES-NUMA-BINDING-ON-THEMIS-2026-09-29"></a>
 ## HERMES-NUMA-BINDING-ON-THEMIS-2026-09-29 — Delegate affinity to Themis 0.11.6 [minor] — todo
 
+- priority: architecture; milestone: M-fused-scaled-spmv; needs: none; scope: `hermes-simd-core` processor binding and NUMA guard.
 - Outcome: exact processor binding and the Windows NUMA guard use the published Themis affinity API. Preserve Linux nested confinement, Windows effective group coverage, typed refusal, and allocation-free restoration.
 - Acceptance: the hosted Linux and Windows tests assert the applied and restored processor sets by value. Core compiles without default features on both targets. Hermes owns no platform processor-affinity FFI.
 - The optional Linux libnuma node mask and page residency remain separate.

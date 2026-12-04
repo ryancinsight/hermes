@@ -14,7 +14,7 @@
 ### Added
 
 - `hermes-simd-core` and `hermes-simd` expose
-  `ValidatedData::try_from_u32_indices` for borrowed CSR. It reuses Eunomia's
+  `ValidatedData::try_from_unsigned_indices` for borrowed CSR. It reuses Eunomia's
   slice cast and the signed CSR validator and kernels, avoiding copies for
   consumers whose unsigned indices and offsets fit in `i32`.
 
