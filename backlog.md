@@ -75,10 +75,10 @@ item below carries `milestone: M-fused-scaled-spmv`.
 ## HERMES-SPLIT-OVERSIZE-SPARSE-FILES — Bring `dispatch/ops.rs` and `sparse_tests.rs` under 500 lines [patch] — todo
 - priority: tightening; milestone: M-fused-scaled-spmv; needs: HERMES-SPMV-ERROR-BOUND, HERMES-SPMV-SCALED-DOCTESTS, HERMES-SPMV-DOC-RESIDUALS; scope: `crates/hermes-simd/src/dispatch/ops.rs`, `crates/hermes-simd/tests/sparse_tests.rs`.
 - basis: cd0dabd38e1fe02b793782794f8ecdd94a95b9eb; finding: non-gating F14 of the judge verdict on hermes#291.
-- Outcome: `dispatch/ops.rs` (591 lines) and `sparse_tests.rs` (1757) each
+- Outcome: `dispatch/ops.rs` (591 lines) and `sparse_tests.rs` (1784) each
   split into concern-named leaf modules of at most 500 lines; no behavior or
   public path changes.
-- Acceptance: `wc -l` of every resulting file is at most 500 (591 and 1757
+- Acceptance: `wc -l` of every resulting file is at most 500 (591 and 1784
   today), and the leaf names (last `::` segment) of
   `cargo nextest list -p hermes-simd -E 'binary_id(=hermes-simd::sparse_tests)'`
   are the same set before and after, with every `test_spmv_scaled_csr_*` test
