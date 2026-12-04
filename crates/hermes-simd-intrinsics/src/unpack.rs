@@ -72,7 +72,16 @@ mod tests {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             unpack_int4(&[0x78, 0x96], &mut output);
         }));
-        assert!(result.is_err());
+        let payload = result.expect_err("a short destination must panic");
+        let message = payload
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+            .unwrap_or_default();
+        assert!(
+            message.contains("packed.len() <= unpacked.len() / 2"),
+            "the capacity preflight must reject the call: {message:?}"
+        );
         assert_eq!(output, [42; 3]);
     }
 }

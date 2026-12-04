@@ -176,7 +176,7 @@ The version ladder above schedules its qualification and the supporting crate wo
   path to scope, convert the sections and add the check.
 
 <a id="HERMES-RESCUE-QUEUE"></a>
-## HERMES-RESCUE-QUEUE — Port the rescue PR work or prove it superseded [0.10.7] — in review
+## HERMES-RESCUE-QUEUE — Port the rescue PR work or prove it superseded [0.10.7] — todo
 - priority: correctness; milestone: M-fused-scaled-spmv; needs: none; scope: `crates/hermes-simd-core`, `crates/hermes-simd-intrinsics`, `crates/hermes-simd`, `crates/hermes-simd-benches`, `gap_audit.md`.
 - basis: 6cd3cade7549643eeeb1d9d08bdf105231d6b542; finding: non-gating N5 of the judge verdict on hermes#294, F1, F3 and F5 of the judge verdict on hermes#295; F2, F3 and F5 of the judge verdict on hermes#303.
 - Outcome: every hunk of `refs/pull/221/head`, taken as `git diff 513c3ea742c09a6a213231a63376c6da9c33ffc0 <head>`, is ported onto current main (verified, merged) or superseded: its fix-forward port onto main is empty, shown by the main commit and the `path:line` at it that holds each changed line's effect, plus `git show --remerge-diff` for a merge port. Any other drop needs explicit user instruction.
@@ -193,7 +193,7 @@ The version ladder above schedules its qualification and the supporting crate wo
 - Next step: close the rescue item after the [0.10.7 hosted checks](checklist.md#0107-benchmark-report-and-dense-test-split) pass.
 
 <a id="HERMES-NUMA-BINDING-ON-THEMIS-2026-09-29"></a>
-## HERMES-NUMA-BINDING-ON-THEMIS-2026-09-29 — Delegate affinity to Themis 0.11.6 [minor] — in review
+## HERMES-NUMA-BINDING-ON-THEMIS-2026-09-29 — Delegate affinity to Themis 0.11.6 [minor] — todo
 
 - Outcome: exact processor binding and the Windows NUMA guard use the published Themis affinity API. Preserve Linux nested confinement, Windows effective group coverage, typed refusal, and allocation-free restoration.
 - Acceptance: the hosted Linux and Windows tests assert the applied and restored processor sets by value. Core compiles without default features on both targets. Hermes owns no platform processor-affinity FFI.
@@ -202,14 +202,14 @@ The version ladder above schedules its qualification and the supporting crate wo
 - Evidence and hosted checks are in the [affinity migration checklist](checklist.md#shared-themis-affinity).
 
 <a id="hermes-numa-reallocation"></a>
-## HERMES-NUMA-REALLOCATION — Reuse same-alignment NUMA allocations [0.10.6] — in review
+## HERMES-NUMA-REALLOCATION — Reuse same-alignment NUMA allocations [0.10.6] — todo
 
-- priority: performance; milestone: M-fused-scaled-spmv; needs: none; scope: `hermes-simd-core` allocator and facade tests.
+- priority: tightening; milestone: M-fused-scaled-spmv; needs: none; scope: `hermes-simd-core` allocator and facade tests.
 - Outcome: both allocator configurations attempt native reallocation for equal alignments. The shared copy path handles an alignment change and preserves the original allocation on failure. Successful moves and shrinks invalidate cached residency.
 - Evidence and hosted qualification are in the [0.10.6 checklist](checklist.md#0106-provider-and-allocator-qualification).
 
 <a id="HERMES-AVX512-UNPACK-X86-32"></a>
-## HERMES-AVX512-UNPACK-X86-32 — Limit x86 unpack dispatch to x86-64 [0.10.4] — in review
+## HERMES-AVX512-UNPACK-X86-32 — Limit x86 unpack dispatch to x86-64 [0.10.4] — todo
 - priority: verification; milestone: M-fused-scaled-spmv; needs: none; scope: `crates/hermes-simd-intrinsics/src/x86_64.rs`, `crates/hermes-simd-intrinsics/src/x86_64/avx512_tiling.rs`.
 - basis: 4cd0bdbf245b4264fe823e71ae53920c9c9cfe37; finding: non-gating F1 of the judge verdict on hermes#300.
 - Outcome: `hermes-simd-intrinsics` compiles on every target its `cfg` gates admit, or its gates admit only `x86_64`.
@@ -218,7 +218,7 @@ The version ladder above schedules its qualification and the supporting crate wo
 - Implementation: narrowed the intrinsics gates to x86-64 and recorded that target scope in the README. x86-64 Linux intrinsics and Windows facade test targets compiled locally. [PR #334](https://github.com/ryancinsight/hermes/pull/334)
 
 <a id="HERMES-AVX512-UNPACK-PROBE-COVERAGE"></a>
-## HERMES-AVX512-UNPACK-PROBE-COVERAGE — Consolidate packed unpack dispatch and cover the Bf4 wrapper [0.10.4] — in review
+## HERMES-AVX512-UNPACK-PROBE-COVERAGE — Consolidate packed unpack dispatch and cover the Bf4 wrapper [0.10.4] — todo
 - priority: verification; milestone: M-fused-scaled-spmv; needs: none; scope: `crates/hermes-simd-intrinsics/src/x86_64/avx512_tiling.rs`, `crates/hermes-simd/tests/types_tests.rs`.
 - basis: 4cd0bdbf245b4264fe823e71ae53920c9c9cfe37; finding: non-gating F2 and F7 of the judge verdict on hermes#300.
 - Outcome: the runtime probe names the features its callee's `#[target_feature]` requires, and every `avx512_tiling::unpack_*` entry point has a caller or test.
@@ -227,7 +227,7 @@ The version ladder above schedules its qualification and the supporting crate wo
 - Implementation: share BF4, BF8 and F4 dispatch across typed Eunomia conversions. Share signed INT4 scalar tails and widen the NEON loop to 16 input bytes. Hosted x86-64 runtime coverage remains open. [Sprint checklist](checklist.md#0104-packed-unpack-dispatch) · [PR #334](https://github.com/ryancinsight/hermes/pull/334)
 
 <a id="HERMES-CLIPPY-NO-DEFAULT-FEATURES"></a>
-## HERMES-CLIPPY-NO-DEFAULT-FEATURES — Isolate the minimal runtime feature graph [0.10.5] — in review
+## HERMES-CLIPPY-NO-DEFAULT-FEATURES — Isolate the minimal runtime feature graph [0.10.5] — todo
 - priority: verification; milestone: M-fused-scaled-spmv; needs: none; scope: core, intrinsics, types and facade feature forwarding, scalar fallbacks, and intrinsics test imports.
 - basis: 4cd0bdbf245b4264fe823e71ae53920c9c9cfe37; finding: non-gating F6 of the judge verdict on hermes#300, and its residual note.
 - Outcome: an external facade consumer with defaults disabled resolves neither the core `std` feature nor Mnemosyne. F16/F32/F64 scalar kernels share Eunomia FMA and square-root implementations, and archive support builds with `alloc` and `bytecheck`.
@@ -235,7 +235,7 @@ The version ladder above schedules its qualification and the supporting crate wo
 - Evidence and remaining checks are in the [0.10.5 sprint checklist](checklist.md#0105-minimal-runtime-features).
 
 <a id="HERMES-BENCH-REPORT-TEST-ORACLES"></a>
-## HERMES-BENCH-REPORT-TEST-ORACLES — Qualify borrowed benchmark reporting and independent ordering oracles [0.10.7] — in review
+## HERMES-BENCH-REPORT-TEST-ORACLES — Qualify borrowed benchmark reporting and independent ordering oracles [0.10.7] — todo
 - priority: verification; milestone: M-fused-scaled-spmv; needs: none; scope: `crates/hermes-simd-benches/src/report.rs`.
 - basis: 4cd0bdbf245b4264fe823e71ae53920c9c9cfe37; finding: non-gating N2 and N5 of the second judge verdict on hermes#300.
 - Outcome: no `ParamValue` ordering test restates the implementation's expression or depends on an arbitrary NaN sign.
