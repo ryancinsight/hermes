@@ -212,7 +212,7 @@ fn linux_page_local(status: i32, expected_node: u32) -> bool {
 
 #[cfg(any(all(test, feature = "std"), all(windows, not(miri))))]
 fn windows_page_local(flags: usize, expected_node: u32) -> bool {
-    flags & 1 != 0 && ((flags >> 16) & 0x3f) == expected_node as usize
+    flags & 1 != 0 && flags & (1 << 31) == 0 && ((flags >> 16) & 0x3f) == expected_node as usize
 }
 
 #[cfg(all(windows, not(miri)))]
@@ -240,10 +240,17 @@ fn verify_numa_locality_os(ptr: *const u8, size: usize, expected_node: u32) -> b
     }
     extern "system" {
         fn GetSystemInfo(info: *mut SystemInfo);
+        fn GetNumaHighestNodeNumber(highest: *mut u32) -> i32;
         fn GetCurrentProcess() -> *mut c_void;
         fn K32QueryWorkingSetEx(process: *mut c_void, entries: *mut c_void, bytes: u32) -> i32;
     }
     const CHUNK_SIZE: usize = 64;
+    let mut highest = 0;
+    // SAFETY: the API writes one ULONG through a valid exclusive pointer.
+    if unsafe { GetNumaHighestNodeNumber(&mut highest) } == 0 || highest > 63 {
+        // Working-set node IDs have only six bits; do not certify ambiguous IDs.
+        return false;
+    }
     let mut info = core::mem::MaybeUninit::<SystemInfo>::uninit();
     // SAFETY: the repr(C) structure matches SYSTEM_INFO; the call fills it.
     unsafe { GetSystemInfo(info.as_mut_ptr()) };
@@ -357,6 +364,7 @@ mod tests {
         }
         assert!(linux_page_local(0, 0));
         assert!(!windows_page_local(0, 0));
+        assert!(!windows_page_local((1 << 31) | 1, 0));
         assert!(!windows_page_local(1 << 16, 1));
         assert!(!windows_page_local((1 << 16) | 1, 0));
         assert!(windows_page_local((1 << 16) | 1, 1));
