@@ -20,7 +20,6 @@ struct CacheEntry {
     ptr_end: usize,
     node: u32,
     generation: u64,
-    local: bool,
 }
 
 #[cfg(feature = "std")]
@@ -94,61 +93,70 @@ pub fn get_alloc_generation() -> u64 {
 }
 
 /// Verify if the physical memory backing a pointer range is resident on a specific node.
+///
+/// With `std`, successful checks also cover contained ranges on the same node
+/// until the allocation generation changes. Failed checks are retried.
 #[must_use]
 pub fn verify_numa_locality(ptr: *const u8, size: usize, expected_node: u32) -> bool {
     #[cfg(feature = "std")]
     {
-        let ptr_val = ptr as usize;
-        let gen = get_alloc_generation();
-
-        let cached = LOCALITY_CACHE.with(|cache| {
-            let cache_ref = cache.borrow();
-            let end_val = ptr_val.saturating_add(size);
-            for entry in cache_ref.entries.iter().flatten() {
-                if entry.node == expected_node
-                    && entry.generation == gen
-                    && ptr_val >= entry.ptr_start
-                    && end_val <= entry.ptr_end
-                {
-                    return Some(entry.local);
-                }
-            }
-            None
-        });
-
-        if let Some(local) = cached {
-            return local;
-        }
-
-        let local = verify_numa_locality_os(ptr, size, expected_node);
-
-        // Tag the entry with the generation captured *before* the OS probe. A
-        // concurrent `bump_alloc_generation` during the probe then leaves this
-        // entry mismatched (its `gen` is already stale), so the next lookup
-        // re-probes instead of trusting probe data gathered under a superseded
-        // generation. Re-reading the counter here would (incorrectly) stamp the
-        // pre-bump data with the post-bump generation.
-        LOCALITY_CACHE.with(|cache| {
-            let mut cache_mut = cache.borrow_mut();
-            let idx = cache_mut.next_idx;
-            let end_val = ptr_val.saturating_add(size);
-            cache_mut.entries[idx] = Some(CacheEntry {
-                ptr_start: ptr_val,
-                ptr_end: end_val,
-                node: expected_node,
-                generation: gen,
-                local,
-            });
-            cache_mut.next_idx = (idx + 1) % 16;
-        });
-
-        local
+        verify_numa_locality_cached(
+            ptr as usize,
+            size,
+            expected_node,
+            get_alloc_generation(),
+            || verify_numa_locality_os(ptr, size, expected_node),
+        )
     }
 
     #[cfg(not(feature = "std"))]
     {
         verify_numa_locality_os(ptr, size, expected_node)
     }
+}
+
+#[cfg(feature = "std")]
+fn verify_numa_locality_cached(
+    ptr_start: usize,
+    size: usize,
+    expected_node: u32,
+    generation: u64,
+    probe: impl FnOnce() -> bool,
+) -> bool {
+    let ptr_end = ptr_start.saturating_add(size);
+    let cached = LOCALITY_CACHE.with(|cache| {
+        cache.borrow().entries.iter().flatten().any(|entry| {
+            entry.node == expected_node
+                && entry.generation == generation
+                && ptr_start >= entry.ptr_start
+                && ptr_end <= entry.ptr_end
+        })
+    });
+
+    if cached {
+        return true;
+    }
+
+    // A failed probe can cover a mixture of local and remote pages.
+    if !probe() {
+        return false;
+    }
+
+    // Keep the generation captured before the probe so a concurrent invalidation
+    // makes this entry stale on the next lookup.
+    LOCALITY_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let idx = cache.next_idx;
+        cache.entries[idx] = Some(CacheEntry {
+            ptr_start,
+            ptr_end,
+            node: expected_node,
+            generation,
+        });
+        cache.next_idx = (idx + 1) % cache.entries.len();
+    });
+
+    true
 }
 
 #[expect(
@@ -284,5 +292,100 @@ fn verify_numa_locality_os(ptr: *const u8, size: usize, expected_node: u32) -> b
         let _ = size;
         let _ = expected_node;
         true
+    }
+}
+
+#[cfg(all(test, feature = "std"))]
+mod tests {
+    use super::verify_numa_locality_cached;
+
+    #[test]
+    fn failed_check_does_not_cover_a_local_subrange() {
+        let start = 0x1000;
+        let page_size = 0x1000;
+        let node = 0;
+        let generation = 0;
+
+        assert!(!verify_numa_locality_cached(
+            start,
+            2 * page_size,
+            node,
+            generation,
+            || false
+        ));
+        assert!(verify_numa_locality_cached(
+            start + page_size,
+            page_size,
+            node,
+            generation,
+            || true
+        ));
+    }
+
+    #[test]
+    fn failed_check_can_be_retried() {
+        let start = 0x1000;
+        let size = 0x1000;
+        let node = 0;
+        let generation = 0;
+
+        assert!(!verify_numa_locality_cached(
+            start,
+            size,
+            node,
+            generation,
+            || false
+        ));
+        assert!(verify_numa_locality_cached(
+            start,
+            size,
+            node,
+            generation,
+            || true
+        ));
+    }
+
+    #[test]
+    fn successful_check_covers_only_contained_ranges_on_the_same_node_and_generation() {
+        let start = 0x1000;
+        let page_size = 0x1000;
+        let node = 0;
+        let generation = 0;
+
+        assert!(verify_numa_locality_cached(
+            start,
+            2 * page_size,
+            node,
+            generation,
+            || true
+        ));
+        assert!(verify_numa_locality_cached(
+            start + page_size,
+            page_size,
+            node,
+            generation,
+            || { panic!("a verified subrange should use the cache") }
+        ));
+        assert!(!verify_numa_locality_cached(
+            start,
+            3 * page_size,
+            node,
+            generation,
+            || false
+        ));
+        assert!(!verify_numa_locality_cached(
+            start,
+            page_size,
+            node + 1,
+            generation,
+            || false
+        ));
+        assert!(!verify_numa_locality_cached(
+            start,
+            page_size,
+            node,
+            generation + 1,
+            || false
+        ));
     }
 }

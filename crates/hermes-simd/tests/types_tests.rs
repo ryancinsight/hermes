@@ -2099,17 +2099,13 @@ fn test_numa_locality_caching_correctness_and_invalidation() {
     // 1. Check initial generation
     let gen_start = get_alloc_generation();
 
-    // 2. Perform a check on a stack address (it will cache it)
+    // 2. A successful check covers the same range and its subranges.
     let data = [0u8; 1024];
-    let is_local1 = verify_numa_locality(data.as_ptr(), data.len(), 0);
-
-    // Second check on same address should hit the cache immediately (generation is same)
-    let is_local2 = verify_numa_locality(data.as_ptr(), data.len(), 0);
-    assert_eq!(is_local1, is_local2);
-
-    // Subset check should also hit the cache
-    let is_local_sub = verify_numa_locality(unsafe { data.as_ptr().add(10) }, 100, 0);
-    assert_eq!(is_local1, is_local_sub);
+    if verify_numa_locality(data.as_ptr(), data.len(), 0) {
+        assert!(verify_numa_locality(data.as_ptr(), data.len(), 0));
+        let subrange = &data[10..110];
+        assert!(verify_numa_locality(subrange.as_ptr(), subrange.len(), 0));
+    }
 
     // 3. Allocate a vector - this should not bump the generation counter immediately
     let vec: AlignedVec<u8, Unaligned> = AlignedVec::with_capacity(10);
