@@ -1,6 +1,71 @@
 use super::*;
 
 #[test]
+fn scalar_blocks_preserve_row_reduction_and_ignore_trailing_storage() {
+    let values = [
+        1.0e20f32,
+        1.0,
+        -1.0e20, // Block 0, row 0.
+        1.0,
+        2.0,
+        3.0, // Block 0, row 1.
+        1.0,
+        2.0,
+        3.0, // Block 1, row 0.
+        4.0,
+        5.0,
+        6.0, // Block 1, row 1.
+        f32::NAN,
+        f32::NAN,
+        f32::NAN,
+        f32::NAN,
+        f32::NAN,
+        f32::NAN,
+    ];
+    let data = BlockedCooData::<f32, 2, 3>::new(&values, &[1, 1, -1], &[2, 1, -1], 2, 3, 5);
+    let mut output = [17.0, 19.0, 23.0, 29.0];
+    spmv_bcoo(validated(data), &[2.0, 1.0, 1.0, 1.0, 1.0], &mut output);
+    assert_eq!(output, [17.0, 25.0, 44.0, 29.0]);
+}
+
+#[test]
+fn zero_width_block_adds_zero_to_its_covered_rows() {
+    let data = BlockedCooData::<f32, 2, 0>::new(&[], &[1], &[0], 1, 3, 0);
+    let mut output = [-0.0f32; 4];
+    spmv_bcoo(validated(data), &[], &mut output);
+    assert_eq!(output.map(f32::to_bits), [0x8000_0000, 0, 0, 0x8000_0000]);
+}
+
+#[test]
+fn block_origins_are_checked_without_wrapping_the_extent() {
+    let tall = BlockedCooData::<f32, { usize::MAX }, 0>::new(&[], &[1], &[0], 1, usize::MAX, 0);
+    let wide = BlockedCooData::<f32, 0, { usize::MAX }>::new(&[], &[0], &[1], 1, 0, usize::MAX);
+    assert_eq!(
+        ValidatedData::new(tall).err(),
+        Some(SimdError::IndexOutOfBounds)
+    );
+    assert_eq!(
+        ValidatedData::new(wide).err(),
+        Some(SimdError::IndexOutOfBounds)
+    );
+
+    for (origin, valid) in [(i32::MAX, true), (i32::MIN, false), (-1, false)] {
+        let offsets = [origin];
+        let data =
+            BlockedCooData::<f32, 1, 1>::new(&[1.0], &offsets, &offsets, 1, usize::MAX, usize::MAX);
+        assert_eq!(ValidatedData::new(data).is_ok(), valid);
+    }
+}
+
+#[test]
+fn empty_blocked_coo_does_not_compute_a_block_extent() {
+    let data = BlockedCooData::<f32, { usize::MAX }, 2>::new(&[], &[], &[], 0, 1, 1);
+    let mut output = [27.0f32];
+    spmv_bcoo(validated(data), &[13.0], &mut output);
+    assert_eq!(output, [27.0]);
+}
+
+#[test]
 fn test_blocked_coo_4x4_spmv() {
     // 4x4 identity matrix as one 4x4 block
     let block: Vec<f32> = vec![
