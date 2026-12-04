@@ -2,8 +2,8 @@
 //!
 //! These kernels keep exact residue-field arithmetic in Hermes instead of
 //! forcing downstream crates to duplicate butterfly loops around SIMD-facing
-//! provider boundaries. Multiplication uses `u128` widening because the
-//! numerical contract is exact modular arithmetic, not wrapping arithmetic.
+//! provider boundaries. Multiplication is exact across the supported modulus
+//! range, with a narrower path when the reduced product fits in `u64`.
 
 use hermes_simd_core::view::SimdError;
 
@@ -42,27 +42,56 @@ pub fn ntt_butterfly_stage_u64(
         return Err(SimdError::LengthMismatch);
     }
 
-    let half = stage_len / 2;
-    for chunk in data.chunks_mut(stage_len) {
-        let (left, right) = chunk.split_at_mut(half);
-        for index in 0..half {
-            let lhs = left[index] % modulus;
-            let rhs = mod_mul_u64(right[index], twiddles[index], modulus);
-            left[index] = mod_add_u64(lhs, rhs, modulus);
-            right[index] = mod_sub_u64(lhs, rhs, modulus);
-        }
+    // Reduced operands are at most u32::MAX when the modulus is at most
+    // 2^32. Choose the product width once, outside the butterfly loop.
+    if modulus <= (1_u64 << 32) {
+        butterfly_stage::<true>(data, stage_len, twiddles, modulus);
+    } else {
+        butterfly_stage::<false>(data, stage_len, twiddles, modulus);
     }
     Ok(())
 }
 
+fn butterfly_stage<const NARROW: bool>(
+    data: &mut [u64],
+    stage_len: usize,
+    twiddles: &[u64],
+    modulus: u64,
+) {
+    for chunk in data.chunks_exact_mut(stage_len) {
+        let (left, right) = chunk.split_at_mut(twiddles.len());
+        for ((left, right), &twiddle) in left.iter_mut().zip(right).zip(twiddles) {
+            let lhs = reduce_u64(*left, modulus);
+            let rhs = if NARROW {
+                (reduce_u64(*right, modulus) * reduce_u64(twiddle, modulus)) % modulus
+            } else {
+                let product = u128::from(*right) * u128::from(twiddle);
+                (product % u128::from(modulus)) as u64
+            };
+            *left = mod_add_u64(lhs, rhs, modulus);
+            *right = mod_sub_u64(lhs, rhs, modulus);
+        }
+    }
+}
+
 #[inline]
-fn mod_mul_u64(lhs: u64, rhs: u64, modulus: u64) -> u64 {
-    ((u128::from(lhs) * u128::from(rhs)) % u128::from(modulus)) as u64
+fn reduce_u64(value: u64, modulus: u64) -> u64 {
+    if value < modulus {
+        value
+    } else {
+        value % modulus
+    }
 }
 
 #[inline]
 fn mod_add_u64(lhs: u64, rhs: u64, modulus: u64) -> u64 {
-    ((u128::from(lhs) + u128::from(rhs)) % u128::from(modulus)) as u64
+    // The operands are reduced, so their sum needs at most one subtraction.
+    let (sum, carried) = lhs.overflowing_add(rhs);
+    if carried || sum >= modulus {
+        sum.wrapping_sub(modulus)
+    } else {
+        sum
+    }
 }
 
 #[inline]

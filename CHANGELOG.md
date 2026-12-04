@@ -18,6 +18,13 @@
   slice cast and the signed CSR validator and kernels, avoiding copies for
   consumers whose unsigned indices and offsets fit in `i32`.
 
+### Changed
+
+- `hermes-simd` specializes its shared NTT butterfly for moduli up to
+  `2^32`, where a reduced product fits in `u64`. Larger moduli retain
+  exact widened multiplication. Both paths reduce the sum with one
+  conditional subtraction and accept noncanonical inputs.
+
 ## Chrono advisory — Unreleased
 
 - [patch] Use Horae for the benchmark's UTC timestamp and reuse its display

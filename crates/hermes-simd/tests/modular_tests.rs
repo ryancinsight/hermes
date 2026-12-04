@@ -40,20 +40,37 @@ fn ntt_butterfly_stage_matches_exact_reference() {
 }
 
 #[test]
-fn ntt_butterfly_stage_uses_widened_multiplication() {
-    let mut actual = [MODULUS - 1, MODULUS - 2];
-    let twiddles = [MODULUS - 1];
-
-    ntt_butterfly_stage_u64(&mut actual, 2, &twiddles, MODULUS).unwrap();
-
-    let rhs = mod_mul(MODULUS - 2, MODULUS - 1, MODULUS);
-    assert_eq!(
-        actual,
-        [
-            mod_add(MODULUS - 1, rhs, MODULUS),
-            mod_sub(MODULUS - 1, rhs, MODULUS)
-        ]
-    );
+fn ntt_butterfly_stage_is_exact_across_product_widths() {
+    for modulus in [
+        1,
+        2,
+        MODULUS,
+        1 << 32,
+        (1 << 32) + 1,
+        (1 << 63) + 1,
+        u64::MAX,
+    ] {
+        let residues = [0, 1, modulus - 1, modulus, u64::MAX - 1, u64::MAX];
+        let wide_modulus = u128::from(modulus);
+        for lhs in residues {
+            for rhs in residues {
+                for twiddle in residues {
+                    let left = u128::from(lhs) % wide_modulus;
+                    let right = u128::from(rhs) * u128::from(twiddle) % wide_modulus;
+                    let expected = [
+                        ((left + right) % wide_modulus) as u64,
+                        ((left + wide_modulus - right) % wide_modulus) as u64,
+                    ];
+                    let mut data = [lhs, rhs];
+                    ntt_butterfly_stage_u64(&mut data, 2, &[twiddle], modulus).unwrap();
+                    assert_eq!(
+                        data, expected,
+                        "modulus={modulus}, input=[{lhs}, {rhs}], twiddle={twiddle}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[test]
