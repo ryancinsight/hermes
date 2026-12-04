@@ -345,10 +345,7 @@ fn verify_numa_locality_os(ptr: *const u8, size: usize, expected_node: u32) -> b
     true
 }
 
-#[cfg(not(all(
-    not(miri),
-    any(windows, all(target_os = "linux", feature = "libnuma"))
-)))]
+#[cfg(not(all(not(miri), any(windows, all(target_os = "linux", feature = "libnuma")))))]
 fn verify_numa_locality_os(_ptr: *const u8, _size: usize, _expected_node: u32) -> bool {
     false
 }
@@ -387,7 +384,11 @@ mod tests {
         assert!(verify_numa_locality_cached(0, 0, 0, 0, || panic!("empty")));
         assert!(!verify_numa_locality_cached(0, 1, 0, 0, || panic!("null")));
         assert!(!verify_numa_locality_cached(
-            usize::MAX - 7, 16, 0, 0, || panic!("overflow")
+            usize::MAX - 7,
+            16,
+            0,
+            0,
+            || panic!("overflow")
         ));
     }
 
@@ -396,9 +397,17 @@ mod tests {
         let start = 0x1000;
         let page = 0x1000;
         assert!(verify_numa_locality_cached(start, page, 0, 10, || true));
-        assert!(!verify_numa_locality_cached(start, page * 2, 0, 10, || false));
+        assert!(!verify_numa_locality_cached(start, page * 2, 0, 10, || {
+            false
+        }));
         assert!(verify_numa_locality_cached(start, page * 2, 0, 10, || true));
-        assert!(!verify_numa_locality_cached(start + page, page, 0, 11, || false));
+        assert!(!verify_numa_locality_cached(
+            start + page,
+            page,
+            0,
+            11,
+            || false
+        ));
     }
 
     #[test]
@@ -406,20 +415,18 @@ mod tests {
         assert!(verify_numa_locality_cached(0x1000, 0x1000, 0, 10, || {
             verify_numa_locality_cached(0x2000, 0x1000, 0, 11, || true)
         }));
-        assert!(!verify_numa_locality_cached(0x1000, 0x1000, 0, 11, || false));
+        assert!(!verify_numa_locality_cached(0x1000, 0x1000, 0, 11, || {
+            false
+        }));
     }
 
     #[test]
-    #[cfg(not(all(
-        not(miri),
-        any(windows, all(target_os = "linux", feature = "libnuma"))
-    )))]
+    #[cfg(not(all(not(miri), any(windows, all(target_os = "linux", feature = "libnuma")))))]
     fn unsupported_fallback_does_not_cache() {
         let data = [0_u8; 8];
         assert!(super::verify_numa_locality(data.as_ptr(), data.len(), 0));
-        assert!(super::LOCALITY_CACHE.with(|cache| {
-            cache.borrow().entries.iter().all(Option::is_none)
-        }));
+        assert!(super::LOCALITY_CACHE
+            .with(|cache| { cache.borrow().entries.iter().all(Option::is_none) }));
     }
 
     #[test]
