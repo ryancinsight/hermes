@@ -87,7 +87,8 @@ pub fn spmv_dense_masked<T: SimdOps>(data: DenseWithMaskData<'_, T>, x: &[T], y:
 /// Panics if `x.len() < ncols` or `y.len() < nrows`. Structural SELL-p
 /// validation is performed by [`ValidatedData::new`] before this function can be
 /// called. Under overflow checks, primitive integer scalar products and sums,
-/// vector combines and destination additions can panic. See [`crate::SparseSpMv::spmv`].
+/// vector combines and destination additions can panic after earlier rows
+/// have been written. See [`crate::SparseSpMv::spmv`].
 #[inline(always)]
 pub fn spmv_sellp<T: SimdOps, const C: usize>(
     data: ValidatedData<SellPData<'_, T, C>>,
