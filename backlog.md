@@ -159,6 +159,15 @@ The version ladder above schedules its qualification and the supporting crate wo
 - Acceptance: one value-asserting test per format runs an `Exact` control and an overflowing witness per site; for each site, mutating that site alone to wrap fails a named row, recorded as a mutant table in the PR; a site no row kills is documented as not told apart. The `# Overflow` of `SparseSpMv::spmv` names the formats it covers, and the `# Panics` of each format's entry point lists its sites.
 - Next step: read each kernel's accumulation and reduction calls, derive the witness rows as the CSR test does, then write the docs from the run.
 
+<a id="HERMES-F16-REDUCTION-ERROR-ORACLE"></a>
+## HERMES-F16-REDUCTION-ERROR-ORACLE — Derive the reduced-precision `sum` and `dot` error oracle [patch] — todo
+- priority: verification; milestone: M-fused-scaled-spmv; needs: none; scope: `crates/hermes-simd/tests/property_tests.rs`.
+- basis: d6854ec6303b1c8c88ff07ef236b1b23355ac0fb.
+- Outcome: `prop_sum_f16`, `prop_dot_f16` and `prop_mul_f16` stop comparing through `approx_eq_f16` (absolute `6.0e-1` or relative `2.0e-1`, underived), and the forward-error oracle covers every dispatched float, not only `f32` and `f64`.
+- Acceptance: `git grep -n approx_eq_f16 -- crates/hermes-simd/tests` is empty. For each dispatched float beyond `f32` and `f64` (`F16`, `Bf16`, and the `F8`, `Bf8`, `F4`, `Bf4`, `F32` and `F64` wrappers once their `SimdOps` impls are read) the one generic property fails under a horizontal-sum scale of `1 + 128 eps` applied to that format's backend.
+- Evidence at basis: `prop_sum_f16` and `prop_dot_f16` compare through `approx_eq_f16`; `RealField` is implemented for `f32`, `f64`, `F32` and `F64` only, so an oracle bounded on it excludes `F16` and `Bf16`; the accumulator width of the `F16` and `Bf16` kernels is unread, so the `f32` and `f64` depth model cannot be reused unchanged.
+- Next step: read `SimdOps` for `F16` and `Bf16`, derive each format's depth and unit roundoff, widen the oracle's bound to the owner's float trait.
+
 <a id="HERMES-CHANGELOG-GENERATOR"></a>
 ## HERMES-CHANGELOG-GENERATOR — Generate the changelog from conventional commits [patch] — blocked
 - priority: verification; milestone: M-fused-scaled-spmv; needs: none; scope: `CHANGELOG.md`, `.github/workflows`.
