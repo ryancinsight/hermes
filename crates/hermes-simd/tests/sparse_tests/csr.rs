@@ -50,7 +50,7 @@ fn unsigned_csr_borrows_storage_and_dispatches() {
         let values = [exact_element::<T>(2), exact_element::<T>(-1)];
         let columns = [1_u32, 0];
         let offsets = [0_u32, 1, 1, 2];
-        let data = ValidatedData::try_from_u32_indices(&values, &columns, &offsets, 3, 2)
+        let data = ValidatedData::try_from_unsigned_indices(&values, &columns, &offsets, 3, 2)
             .expect("invariant: the unsigned CSR fixture is valid");
 
         assert_eq!(data.values.as_ptr(), values.as_ptr());
@@ -83,10 +83,19 @@ fn unsigned_csr_checks_signed_range_and_shape() {
     let max_signed = i32::MAX.unsigned_abs();
     let first_unsigned_only = max_signed + 1;
     let wide_columns = first_unsigned_only as usize + 1;
-    assert!(
-        ValidatedData::try_from_u32_indices(&values, &[max_signed], &[0, 1], 1, wide_columns)
-            .is_ok()
-    );
+    let boundary_columns = [max_signed];
+    let boundary_offsets = [0, 1];
+    let boundary = ValidatedData::try_from_unsigned_indices(
+        &values,
+        &boundary_columns,
+        &boundary_offsets,
+        1,
+        wide_columns,
+    )
+    .expect("invariant: a column index of i32::MAX is in the signed range");
+    assert_eq!(boundary.col_indices, [i32::MAX]);
+    assert_eq!(boundary.row_ptr, [0, 1]);
+    assert_eq!((boundary.nrows, boundary.ncols), (1, wide_columns));
     for (columns, offsets, nrows, ncols, error) in [
         (
             [first_unsigned_only],
@@ -113,7 +122,8 @@ fn unsigned_csr_checks_signed_range_and_shape() {
         ([0], &[0, 1], 2, 1, SimdError::LengthMismatch),
     ] {
         assert_eq!(
-            ValidatedData::try_from_u32_indices(&values, &columns, offsets, nrows, ncols).err(),
+            ValidatedData::try_from_unsigned_indices(&values, &columns, offsets, nrows, ncols)
+                .err(),
             Some(error)
         );
     }

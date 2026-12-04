@@ -407,7 +407,7 @@ impl<'a, T> ValidatedData<CsrData<'a, T>> {
     /// [`crate::SimdError::IndexOutOfBounds`]. A terminal offset above
     /// `i32::MAX` is rejected as [`crate::SimdError::LengthMismatch`].
     #[inline]
-    pub fn try_from_u32_indices(
+    pub fn try_from_unsigned_indices(
         values: &'a [T],
         col_indices: &'a [u32],
         row_ptr: &'a [u32],
