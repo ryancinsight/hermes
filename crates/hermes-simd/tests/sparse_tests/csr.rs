@@ -40,3 +40,81 @@ fn test_spmv_csr_accumulates() {
     // y[0] = 1 + (1*3 + 1*4) = 8; y[1] = 1 + (1*3 + 1*4) = 8
     assert_eq!(y, [8.0, 8.0]);
 }
+
+#[test]
+fn unsigned_csr_borrows_storage_and_dispatches() {
+    fn check<T: SimdOps>()
+    where
+        Scalar: SimdKernel<T>,
+    {
+        let values = [exact_element::<T>(2), exact_element::<T>(-1)];
+        let columns = [1_u32, 0];
+        let offsets = [0_u32, 1, 1, 2];
+        let data = ValidatedData::try_from_u32_indices(&values, &columns, &offsets, 3, 2)
+            .expect("invariant: the unsigned CSR fixture is valid");
+
+        assert_eq!(data.values.as_ptr(), values.as_ptr());
+        assert_eq!(data.col_indices.as_ptr().cast::<u32>(), columns.as_ptr());
+        assert_eq!(data.row_ptr.as_ptr().cast::<u32>(), offsets.as_ptr());
+
+        let x = [exact_element::<T>(3), exact_element::<T>(5)];
+        let initial = [exact_element::<T>(4); 4];
+        let mut dispatched = initial;
+        let mut scalar = initial;
+        let alpha = exact_element::<T>(2);
+        spmv_scaled_csr(data.clone(), alpha, &x, &mut dispatched);
+        SparseView::<T, Validated<Csr>, Scalar>::from_validated_csr(data).spmv_scaled(
+            alpha,
+            &x,
+            &mut scalar,
+        );
+        let expected = [24, 4, -2, 4].map(exact_element::<T>);
+        assert_eq!(dispatched, expected);
+        assert_eq!(scalar, expected);
+    }
+
+    check::<f32>();
+    check::<f64>();
+}
+
+#[test]
+fn unsigned_csr_checks_signed_range_and_shape() {
+    let values = [1.0_f32];
+    let max_signed = i32::MAX.unsigned_abs();
+    let first_unsigned_only = max_signed + 1;
+    let wide_columns = first_unsigned_only as usize + 1;
+    assert!(
+        ValidatedData::try_from_u32_indices(&values, &[max_signed], &[0, 1], 1, wide_columns)
+            .is_ok()
+    );
+    for (columns, offsets, nrows, ncols, error) in [
+        (
+            [first_unsigned_only],
+            &[0_u32, 1][..],
+            1,
+            wide_columns,
+            SimdError::IndexOutOfBounds,
+        ),
+        (
+            [0],
+            &[0, first_unsigned_only, 1],
+            2,
+            1,
+            SimdError::IndexOutOfBounds,
+        ),
+        (
+            [0],
+            &[0, first_unsigned_only],
+            1,
+            1,
+            SimdError::LengthMismatch,
+        ),
+        ([1], &[0, 1], 1, 1, SimdError::IndexOutOfBounds),
+        ([0], &[0, 1], 2, 1, SimdError::LengthMismatch),
+    ] {
+        assert_eq!(
+            ValidatedData::try_from_u32_indices(&values, &columns, offsets, nrows, ncols).err(),
+            Some(error)
+        );
+    }
+}

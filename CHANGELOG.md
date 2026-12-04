@@ -11,6 +11,13 @@
 - Align the internal hermes-simd-core, hermes-simd-intrinsics, and
   hermes-simd-types requirements at 0.10.0. See [ADR 027](docs/adr/027-eunomia-012-provider.md).
 
+### Added
+
+- `hermes-simd-core` and `hermes-simd` expose
+  `ValidatedData::try_from_u32_indices` for borrowed CSR. It reuses Eunomia's
+  slice cast and the signed CSR validator and kernels, avoiding copies for
+  consumers whose unsigned indices and offsets fit in `i32`.
+
 ## Chrono advisory — Unreleased
 
 - [patch] Use Horae for the benchmark's UTC timestamp and reuse its display

@@ -27,6 +27,8 @@ missing evidence to the next checkpoint.
 - [ ] **0.10.6** — Record the Eunomia/Mnemosyne/Themis/Horae versions, sources and features. Check scalar identity, allocator contracts, affinity restore/refusal and UTC report behavior.
 - [ ] **0.10.7** — Account for the remaining rescue hunks, run independent report ordering and NaN fixtures, and attach the fixed-baseline throughput, allocation and machine-class evidence.
 - [ ] **0.10.8** — Record Leto CSR, Apollo transform, Coeus CPU, CFDrs, Kwavers and Metis handoffs with resolved Hermes source and value assertions. Check installed behavior in addition to workspace builds.
+  - [x] Qualify the Hermes side of the borrowed `u32` CSR bridge with zero-copy storage, exact f32/f64 results on Apple silicon and the scalar backend, and signed-range rejection. The standalone facade fixture used only the `std` feature.
+  - [ ] Exercise this bridge from Leto's actual unsigned storage and retain its fallback for unsupported widths. Use the exact resolved Hermes artifact when recording the product output.
 - [ ] **0.10.9** — Pass SemVer and package rehearsal for every public crate, macro expansion fixtures, examples and book checks, and the Atlas conformance check. Resolve blockers before beta.
 - [ ] **0.10.10+** — Add a checkbox per additional patch with its finding, crate, predecessor and acceptance evidence. A required compatibility break opens a new minor and triggers the same patch ladder and a downstream migration check.
 - [ ] **Macros 0.9.1+** — Qualify external expansion of `runtime_dispatch` and `SparseData`, including generated crate paths and invalid input diagnostics. Record the applicable 0.9.x patch or the 0.9.0 evidence revision before joining the joint beta.

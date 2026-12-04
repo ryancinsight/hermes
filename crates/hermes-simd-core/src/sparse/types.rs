@@ -393,6 +393,39 @@ impl<S> ValidatedData<S> {
     }
 }
 
+impl<'a, T> ValidatedData<CsrData<'a, T>> {
+    /// Validate borrowed CSR with unsigned 32-bit column indices and row offsets.
+    ///
+    /// The values and both index slices are borrowed for the lifetime of the
+    /// returned view. Hermes reuses the signed CSR validator and kernels, and
+    /// each index and offset must fit in `i32`. Retain the validated view to
+    /// reuse it across multiplications.
+    ///
+    /// # Errors
+    /// Returns the same structural errors as [`Self::new`]. An unsigned
+    /// column or intermediate offset above `i32::MAX` is rejected as
+    /// [`crate::SimdError::IndexOutOfBounds`]. A terminal offset above
+    /// `i32::MAX` is rejected as [`crate::SimdError::LengthMismatch`].
+    #[inline]
+    pub fn try_from_u32_indices(
+        values: &'a [T],
+        col_indices: &'a [u32],
+        row_ptr: &'a [u32],
+        nrows: usize,
+        ncols: usize,
+    ) -> Result<Self, crate::SimdError> {
+        // u32 and i32 have identical size and alignment. If the high bit is
+        // set, the signed validator rejects the resulting negative index.
+        Self::new(CsrData::new(
+            values,
+            eunomia::layout::cast_slice(col_indices),
+            eunomia::layout::cast_slice(row_ptr),
+            nrows,
+            ncols,
+        ))
+    }
+}
+
 impl<S> core::ops::Deref for ValidatedData<S> {
     type Target = S;
 
