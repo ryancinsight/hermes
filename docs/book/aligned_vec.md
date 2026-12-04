@@ -99,9 +99,11 @@ For multi-socket workloads the *node* a buffer lives on matters as much as its
 byte alignment. `current_numa_node()` reports the executing thread's node via
 the themis topology SSOT (returning `None` when the platform reports none —
 never a fabricated node 0), and `verify_numa_locality(ptr, size, node)` checks
-that the physical pages backing a range are resident on a node, caching the
-result per allocation generation so a dealloc/realloc cannot serve stale
-locality data. `with_capacity_numa` allocates first-touch-local to the target
+native page residency where supported. Only fully local observations enter the
+cache; unsupported configurations preserve the permissive dispatch policy without
+caching it. Allocation-epoch changes invalidate observations, but external
+address reuse and OS page migration are not tracked. Cached locality is therefore
+an execution heuristic, not a physical-placement guarantee. `with_capacity_numa` allocates first-touch-local to the target
 node, and deallocation routes through the owning node's batch-detach path
 rather than a shared cross-node lock.
 

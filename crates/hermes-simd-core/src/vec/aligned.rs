@@ -574,7 +574,6 @@ struct DeallocGuard<T, Align: Alignment> {
 impl<T, Align: Alignment> Drop for DeallocGuard<T, Align> {
     fn drop(&mut self) {
         if !self.ptr.is_null() && self.cap > 0 {
-            crate::numa::locality::bump_alloc_generation();
             unsafe {
                 let layout = AlignedVec::<T, Align>::layout_for_capacity(
                     self.cap,
@@ -584,6 +583,7 @@ impl<T, Align: Alignment> Drop for DeallocGuard<T, Align> {
                     let allocator = crate::numa::MnemosyneNumaAllocator;
                     allocator.dealloc_on_node(self.ptr.cast::<u8>(), layout, node);
                 } else {
+                    crate::numa::locality::bump_alloc_generation();
                     #[cfg(feature = "mnemosyne-memory")]
                     core::alloc::GlobalAlloc::dealloc(
                         &mnemosyne::Mnemosyne,
