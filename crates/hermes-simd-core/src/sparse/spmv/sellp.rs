@@ -6,47 +6,36 @@ use crate::kernel::{SimdArith, SimdGather, SimdLoadStore};
 use crate::scalar::Scalar;
 use crate::sparse::{SellP, SellPData, SparseView, Validated};
 
-fn spmv_scalar<T, const C: usize>(data: &SellPData<'_, T, C>, x: &[T], y: &mut [T])
-where
+// Bound the scalar fallback's scratch space independently of the slice stride.
+const SCALAR_TILE_ROWS: usize = 1024;
+
+fn spmv_scalar<T, const C: usize, const TILE: usize>(
+    data: &SellPData<'_, T, C>,
+    x: &[T],
+    y: &mut [T],
+) where
     T: Scalar,
 {
     for (slice, outputs) in y.chunks_mut(C).enumerate() {
         let col_count = validated_index(data.slice_col_count[slice]);
         let start_offset = validated_index(data.slice_ptr[slice]);
-        let mut row_acc = [T::ZERO; C];
 
-        if outputs.len() == C {
-            accumulate_scalar_columns(data, x, start_offset, col_count, &mut row_acc);
-        } else {
-            accumulate_scalar_columns(
-                data,
-                x,
-                start_offset,
-                col_count,
-                &mut row_acc[..outputs.len()],
-            );
-        }
-
-        for (output, acc) in outputs.iter_mut().zip(row_acc) {
-            *output += acc;
-        }
-    }
-}
-
-#[inline(always)]
-fn accumulate_scalar_columns<T: Scalar, const C: usize>(
-    data: &SellPData<'_, T, C>,
-    x: &[T],
-    start_offset: usize,
-    col_count: usize,
-    row_acc: &mut [T],
-) {
-    for col in 0..col_count {
-        for (row, acc) in row_acc.iter_mut().enumerate() {
-            let idx = start_offset + col * C + row;
-            let col_idx = validated_index(data.col_indices[idx]);
-            // SAFETY: validated storage and the size check prove this column lies inside x.
-            *acc += data.values[idx] * unsafe { *x.get_unchecked(col_idx) };
+        for (tile, outputs) in outputs.chunks_mut(TILE).enumerate() {
+            let mut scratch = [T::ZERO; TILE];
+            let rows = &mut scratch[..outputs.len()];
+            for col in 0..col_count {
+                let offset = start_offset + col * C + tile * TILE;
+                let end = offset + rows.len();
+                let values = &data.values[offset..end];
+                let columns = &data.col_indices[offset..end];
+                for ((acc, &value), &col_idx) in rows.iter_mut().zip(values).zip(columns) {
+                    // SAFETY: validation and the size check prove this index lies inside x.
+                    *acc += value * unsafe { *x.get_unchecked(validated_index(col_idx)) };
+                }
+            }
+            for (output, &acc) in outputs.iter_mut().zip(rows.iter()) {
+                *output += acc;
+            }
         }
     }
 }
@@ -153,8 +142,10 @@ where
             // SAFETY: validated storage proves every gather and slice window;
             // the entry checks establish x/y shape compatibility.
             unsafe { spmv_vectorized::<T, C, Arch>(data, x, y) };
+        } else if C <= SCALAR_TILE_ROWS {
+            spmv_scalar::<T, C, C>(data, x, y);
         } else {
-            spmv_scalar::<T, C>(data, x, y);
+            spmv_scalar::<T, C, SCALAR_TILE_ROWS>(data, x, y);
         }
     }
 }

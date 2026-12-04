@@ -25,6 +25,52 @@ fn oversized_destination_excludes_final_slice_padding() {
 }
 
 #[test]
+fn wide_scalar_slice_tiles_preserve_column_stride_and_output_bounds() {
+    const C: usize = 1025;
+    const ROWS: usize = C + 769;
+    const COLS: usize = 7;
+    let counts = [3, 2];
+    let offsets = [0, 3 * C as i32, 5 * C as i32];
+    let mut values = vec![0i32; 5 * C];
+    let mut indices = vec![0i32; 5 * C];
+    let x = [2, -3, 5, -7, 11, -13, 17];
+    let mut expected = vec![19; ROWS + 1];
+    for (row, result) in expected[..ROWS].iter_mut().enumerate() {
+        let slice = row / C;
+        for entry in 0..counts[slice] as usize {
+            let index = offsets[slice] as usize + entry * C + row % C;
+            let column = (row + 3 * entry) % COLS;
+            let value = (row % 9) as i32 - 4 + entry as i32;
+            values[index] = value;
+            indices[index] = column as i32;
+            *result += value * x[column];
+        }
+    }
+    let data = validated(SellPData::<i32, C>::new(
+        &values, &indices, &offsets, &counts, ROWS, COLS,
+    ));
+    let mut output = vec![19; ROWS + 1];
+    spmv_sellp(data, &x, &mut output);
+    assert_eq!(output, expected);
+}
+
+#[test]
+fn empty_wide_scalar_slice_runs_on_a_small_stack() {
+    const C: usize = 1 << 18;
+    std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(|| {
+            let data = validated(SellPData::<f64, C>::new(&[], &[], &[0, 0], &[0], 2, 0));
+            let mut output = [19.0, -23.0, 29.0];
+            spmv_sellp(data, &[], &mut output);
+            assert_eq!(output, [19.0, -23.0, 29.0]);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
 fn test_sellp_spmv_correctness() {
     let values = [1.0f32, 2.0, 3.0, 4.0];
     let col_indices = [0i32, 1, 2, 3];
