@@ -1,4 +1,4 @@
-use super::{modular, simd_ops::SimdOps};
+use super::simd_ops::SimdOps;
 use hermes_simd_core::view::SimdError;
 
 mod complex_ops;
@@ -211,20 +211,7 @@ pub fn elementwise_div<T: SimdOps>(a: &[T], b: &[T], out: &mut [T]) -> Result<()
     T::elementwise_div(a, b, out)
 }
 
-/// Executes one exact modular radix-2 NTT butterfly stage over `u64` residues.
-///
-/// # Errors
-///
-/// Returns [`SimdError::LengthMismatch`] when the stage shape is invalid.
-#[inline]
-pub fn ntt_butterfly_stage_u64(
-    data: &mut [u64],
-    stage_len: usize,
-    twiddles: &[u64],
-    modulus: u64,
-) -> Result<(), SimdError> {
-    modular::ntt_butterfly_stage_u64(data, stage_len, twiddles, modulus)
-}
+pub use super::modular::ntt_butterfly_stage_u64;
 
 /// Computes the sum of elements matching a boolean mask.
 #[inline(always)]
