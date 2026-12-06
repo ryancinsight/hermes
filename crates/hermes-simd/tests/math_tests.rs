@@ -242,12 +242,15 @@ where
         let unit = cow.normalize();
         assert!((unit.as_ref()[0] - 0.5_f64.sqrt()).abs() <= f64::EPSILON);
         assert!((unit.as_ref()[1] + 0.5_f64.sqrt()).abs() <= f64::EPSILON);
-        assert!(
-            (cow.norm() - x.hypot(x)).abs() <= x * 4.0 * f64::EPSILON || cow.norm() == x.hypot(x)
-        );
+        let expected = x.hypot(x);
+        if expected.is_infinite() {
+            assert_eq!(cow.norm(), expected);
+        } else {
+            assert!((cow.norm() - expected).abs() <= x * (4.0 * f64::EPSILON));
+        }
     }
     // Full native blocks, non-multiple tails and reduced-precision accumulation.
-    for n in [17, 255, 256, 257, 70_000] {
+    for n in [2, 17, 255, 256, 257, 70_000] {
         let data = vec![F16::from_f32(300.0); n];
         let cow = SimdCow::<F16, Arch, Unaligned>::borrow_slice(&data).unwrap();
         let unit = cow.normalize();
@@ -304,5 +307,29 @@ fn stable_l2_neon() {
     use hermes_simd_core::arch::SimdArch;
     if Neon::is_runtime_supported() {
         extreme_l2::<Neon>();
+    }
+}
+
+#[test]
+fn stable_l2_exhaustive_binary16_singletons() {
+    use eunomia::F16;
+    for bits in 0..=u16::MAX {
+        let x = F16::from_bits(bits);
+        let v = x.to_f32();
+        let data = [x];
+        let cow = Cow::<F16>::borrow_slice(&data).unwrap();
+        let normalized = cow.normalize().as_ref()[0].to_f32();
+        if v.is_nan() {
+            assert!(cow.norm().to_f32().is_nan());
+            assert!(normalized.is_nan());
+        } else if v.is_infinite() {
+            assert_eq!(cow.norm().to_f32(), f32::INFINITY);
+            assert!(normalized.is_nan());
+        } else {
+            assert_eq!(cow.norm().to_f32(), v.abs());
+            let expected = F16::from_f64(f64::from(v) * f64::from(v));
+            assert_eq!(cow.norm_sq().to_bits(), expected.to_bits());
+            assert_eq!(normalized, if v == 0.0 { 0.0 } else { v.signum() });
+        }
     }
 }

@@ -68,14 +68,13 @@ impl BackendKernel<f32> for Avx2 {
     #[inline]
     unsafe fn wide_l2_sum(data: &[f32], factor: f64) -> f64 {
         use core::arch::x86_64 as x;
-        let scale = x::_mm256_set1_pd(factor);
+        debug_assert_eq!(factor.to_bits(), 1.0_f64.to_bits());
         let mut acc = [x::_mm256_setzero_pd(); 4];
         let mut chunks = data.chunks_exact(16);
         for chunk in &mut chunks {
             for (j, a) in acc.iter_mut().enumerate() {
                 let ptr = chunk.as_ptr().add(j * 4);
                 let value = x::_mm256_cvtps_pd(x::_mm_loadu_ps(ptr));
-                let value = x::_mm256_mul_pd(value, scale);
                 *a = x::_mm256_add_pd(*a, x::_mm256_mul_pd(value, value));
             }
         }
@@ -87,7 +86,7 @@ impl BackendKernel<f32> for Avx2 {
         x::_mm256_storeu_pd(lanes.as_mut_ptr(), total);
         let mut sum = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3]);
         for &x in chunks.remainder() {
-            let value = f64::from(x) * factor;
+            let value = f64::from(x);
             sum += value * value;
         }
         sum
@@ -103,19 +102,19 @@ impl BackendKernel<f32> for Avx2 {
         inv_root: f64,
     ) {
         use core::arch::x86_64 as x;
-        let scale = x::_mm256_set1_pd(factor);
+        debug_assert_eq!(factor.to_bits(), 1.0_f64.to_bits());
         let inv = x::_mm256_set1_pd(inv_root);
         let mut chunks = data.chunks_exact(4);
-        let mut targets = out.chunks_exact_mut(4);
+        let mut targets = out[..data.len()].chunks_exact_mut(4);
         for (chunk, target) in (&mut chunks).zip(&mut targets) {
             let ptr = chunk.as_ptr();
             let value = x::_mm256_cvtps_pd(x::_mm_loadu_ps(ptr));
-            let value = x::_mm256_mul_pd(x::_mm256_mul_pd(value, scale), inv);
+            let value = x::_mm256_mul_pd(value, inv);
             let ptr = target.as_mut_ptr().cast::<f32>();
             x::_mm_storeu_ps(ptr, x::_mm256_cvtpd_ps(value));
         }
         for (&x, dst) in chunks.remainder().iter().zip(targets.into_remainder()) {
-            dst.write((f64::from(x) * factor * inv_root) as f32);
+            dst.write((f64::from(x) * inv_root) as f32);
         }
     }
 

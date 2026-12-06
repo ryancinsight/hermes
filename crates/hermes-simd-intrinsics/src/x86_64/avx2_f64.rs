@@ -114,7 +114,7 @@ impl BackendKernel<f64> for Avx2 {
         let scale = x::_mm256_set1_pd(factor);
         let inv = x::_mm256_set1_pd(inv_root);
         let mut chunks = data.chunks_exact(4);
-        let mut targets = out.chunks_exact_mut(4);
+        let mut targets = out[..data.len()].chunks_exact_mut(4);
         for (chunk, target) in (&mut chunks).zip(&mut targets) {
             let ptr = chunk.as_ptr();
             let value = x::_mm256_loadu_pd(ptr);

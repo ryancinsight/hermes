@@ -107,16 +107,20 @@ mod f16c {
         use core::arch::x86 as x;
         #[cfg(target_arch = "x86_64")]
         use core::arch::x86_64 as x;
-        let scale = x::_mm256_set1_pd(factor);
+        debug_assert_eq!(factor.to_bits(), 1.0_f64.to_bits());
         let mut acc = [x::_mm256_setzero_pd(); 4];
         let mut chunks = data.chunks_exact(16);
         for chunk in &mut chunks {
-            for (j, a) in acc.iter_mut().enumerate() {
-                let ptr = chunk.as_ptr().add(4 * j);
-                let bits = core::ptr::read_unaligned(ptr.cast::<i64>());
-                let packed = x::_mm_set_epi32(0, 0, (bits >> 32) as i32, bits as i32);
-                let value = x::_mm256_cvtps_pd(x::_mm_cvtph_ps(packed));
-                let value = x::_mm256_mul_pd(value, scale);
+            let block: &[F16; 16] = chunk.try_into().expect("exact chunk");
+            // Reuse the existing register-only conversion helper.
+            let (lo, hi) = to_f32_halves(block);
+            let widened = [
+                x::_mm256_cvtps_pd(x::_mm256_castps256_ps128(lo)),
+                x::_mm256_cvtps_pd(x::_mm256_extractf128_ps(lo, 1)),
+                x::_mm256_cvtps_pd(x::_mm256_castps256_ps128(hi)),
+                x::_mm256_cvtps_pd(x::_mm256_extractf128_ps(hi, 1)),
+            ];
+            for (a, value) in acc.iter_mut().zip(widened) {
                 *a = x::_mm256_add_pd(*a, x::_mm256_mul_pd(value, value));
             }
         }
@@ -128,7 +132,7 @@ mod f16c {
         x::_mm256_storeu_pd(lanes.as_mut_ptr(), total);
         let mut sum = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3]);
         for &x in chunks.remainder() {
-            let value = f64::from(x.to_f32()) * factor;
+            let value = f64::from(x.to_f32());
             sum += value * value;
         }
         sum

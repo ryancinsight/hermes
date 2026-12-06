@@ -324,7 +324,8 @@ pub trait BackendKernel<T: crate::scalar::Scalar>:
     unsafe fn sum_reduce(v: Self::Vector) -> T;
 
     /// Sum squares in binary64 after scaling by a finite binary factor.
-    /// The caller supplies at most 256 elements.
+    /// The caller supplies at most 256 elements. For formats narrower than
+    /// binary64, the scaling factor must be exactly 1.
     ///
     /// # Safety
     /// The backend's target features must be available.
@@ -339,7 +340,8 @@ pub trait BackendKernel<T: crate::scalar::Scalar>:
     ///
     /// # Safety
     /// The backend's target features must be available. Output must have at
-    /// least `data.len()` slots; input and output must not overlap.
+    /// least `data.len()` slots; input and output must not overlap. For
+    /// formats narrower than binary64, the scaling factor must be exactly 1.
     unsafe fn wide_l2_write(
         data: &[T],
         out: &mut [core::mem::MaybeUninit<T>],

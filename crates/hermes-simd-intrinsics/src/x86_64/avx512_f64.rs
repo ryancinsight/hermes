@@ -85,7 +85,7 @@ impl BackendKernel<f64> for Avx512 {
         let scale = x::_mm512_set1_pd(factor);
         let inv = x::_mm512_set1_pd(inv_root);
         let mut chunks = data.chunks_exact(8);
-        let mut targets = out.chunks_exact_mut(8);
+        let mut targets = out[..data.len()].chunks_exact_mut(8);
         for (chunk, target) in (&mut chunks).zip(&mut targets) {
             let ptr = chunk.as_ptr();
             let value = x::_mm512_loadu_pd(ptr);
