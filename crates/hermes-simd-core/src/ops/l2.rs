@@ -14,7 +14,9 @@ impl L2 {
     pub(crate) unsafe fn reduce<T: FloatElement, Arch: SimdReduce<T>>(data: &[T]) -> Self {
         // Narrower formats have enough exponent range in binary64 even after
         // squaring and summing an entire addressable slice.
-        let exponent = if T::MAX_VALUE.to_f64() > f64::from(f32::MAX) {
+        // FloatElement is sealed: only f64 and its transparent F64 wrapper
+        // occupy eight bytes. MAX_VALUE is not a finite-format discriminator.
+        let exponent = if core::mem::size_of::<T>() == core::mem::size_of::<f64>() {
             let mut max = 0.0_f64;
             for &x in data {
                 let x = x.to_f64().abs();

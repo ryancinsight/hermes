@@ -249,6 +249,19 @@ where
             assert!((cow.norm() - expected).abs() <= x * (4.0 * f64::EPSILON));
         }
     }
+    // Exercise the scaled binary64 vector loops, not only singleton tails.
+    for n in [33, 257] {
+        for x in [f64::MAX, f64::from_bits(1), 1e-200, 1e200] {
+            let data = vec![-x; n];
+            let cow = SimdCow::<f64, Arch, Unaligned>::borrow_slice(&data).unwrap();
+            let unit = cow.normalize();
+            let expected = -1.0 / (n as f64).sqrt();
+            assert!(unit
+                .as_ref()
+                .iter()
+                .all(|x| (*x - expected).abs() <= 4.0 * f64::EPSILON));
+        }
+    }
     // Full native blocks, non-multiple tails and reduced-precision accumulation.
     for n in [2, 17, 255, 256, 257, 70_000] {
         let data = vec![F16::from_f32(300.0); n];
@@ -294,9 +307,11 @@ fn stable_l2_x86() {
     use hermes_simd_core::arch::SimdArch;
     if Avx2::is_runtime_supported() {
         extreme_l2::<Avx2>();
+        exhaustive_half_blocks::<Avx2>();
     }
     if Avx512::is_runtime_supported() {
         extreme_l2::<Avx512>();
+        exhaustive_half_blocks::<Avx512>();
     }
 }
 
@@ -307,6 +322,7 @@ fn stable_l2_neon() {
     use hermes_simd_core::arch::SimdArch;
     if Neon::is_runtime_supported() {
         extreme_l2::<Neon>();
+        exhaustive_half_blocks::<Neon>();
     }
 }
 
@@ -332,4 +348,38 @@ fn stable_l2_exhaustive_binary16_singletons() {
             assert_eq!(normalized, if v == 0.0 { 0.0 } else { v.signum() });
         }
     }
+}
+
+fn exhaustive_half_blocks<Arch>()
+where
+    Arch: hermes_simd_core::arch::SimdArch + hermes_simd_core::kernel::SimdKernel<eunomia::F16>,
+{
+    use eunomia::F16;
+    // 32 identical lanes force full native reduction blocks (including AVX-512).
+    for bits in 0..=u16::MAX {
+        let x = F16::from_bits(bits);
+        let v = x.to_f32();
+        let data = [x; 32];
+        let cow = SimdCow::<F16, Arch, Unaligned>::borrow_slice(&data).unwrap();
+        let unit = cow.normalize();
+        if v.is_nan() || v.is_infinite() {
+            assert!(unit.as_ref().iter().all(|x| x.to_f32().is_nan()));
+        } else {
+            let expected = F16::from_f64(if v == 0.0 {
+                0.0
+            } else {
+                f64::from(v.signum()) / 32.0_f64.sqrt()
+            });
+            assert!(unit.as_ref().iter().all(|x| *x == expected));
+            assert_eq!(
+                cow.norm().to_bits(),
+                F16::from_f64(f64::from(v.abs()) * 32.0_f64.sqrt()).to_bits()
+            );
+        }
+    }
+}
+
+#[test]
+fn stable_l2_scalar_half_blocks() {
+    exhaustive_half_blocks::<Scalar>();
 }
