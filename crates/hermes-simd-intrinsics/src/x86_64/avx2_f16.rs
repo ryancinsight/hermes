@@ -96,6 +96,44 @@ mod f16c {
     // the intrinsic's immediate range is the 3-bit field only.
     const ROUND_NEAREST: i32 = _MM_FROUND_TO_NEAREST_INT;
 
+    /// Widen four binary16 lanes directly into four binary64 lanes.
+    ///
+    /// # Safety
+    /// The caller proves AVX and F16C availability; each load is in bounds.
+    #[target_feature(enable = "avx,f16c")]
+    #[inline]
+    pub(super) unsafe fn wide_l2_sum(data: &[F16], factor: f64) -> f64 {
+        #[cfg(target_arch = "x86")]
+        use core::arch::x86 as x;
+        #[cfg(target_arch = "x86_64")]
+        use core::arch::x86_64 as x;
+        let scale = x::_mm256_set1_pd(factor);
+        let mut acc = [x::_mm256_setzero_pd(); 4];
+        let mut chunks = data.chunks_exact(16);
+        for chunk in &mut chunks {
+            for (j, a) in acc.iter_mut().enumerate() {
+                let ptr = chunk.as_ptr().add(4 * j);
+                let bits = core::ptr::read_unaligned(ptr.cast::<i64>());
+                let packed = x::_mm_set_epi32(0, 0, (bits >> 32) as i32, bits as i32);
+                let value = x::_mm256_cvtps_pd(x::_mm_cvtph_ps(packed));
+                let value = x::_mm256_mul_pd(value, scale);
+                *a = x::_mm256_add_pd(*a, x::_mm256_mul_pd(value, value));
+            }
+        }
+        let total = x::_mm256_add_pd(
+            x::_mm256_add_pd(acc[0], acc[1]),
+            x::_mm256_add_pd(acc[2], acc[3]),
+        );
+        let mut lanes = [0.0; 4];
+        x::_mm256_storeu_pd(lanes.as_mut_ptr(), total);
+        let mut sum = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3]);
+        for &x in chunks.remainder() {
+            let value = f64::from(x.to_f32()) * factor;
+            sum += value * value;
+        }
+        sum
+    }
+
     /// # Safety
     /// Caller must ensure `avx` and `f16c` are supported, either through the
     /// complete dispatch target frame or the direct-operation probe.
@@ -176,6 +214,20 @@ mod f16c {
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 impl BackendKernel<F16> for Avx2 {
+    #[inline]
+    unsafe fn wide_l2_sum(data: &[F16], factor: f64) -> f64 {
+        if f16c_fma_available() {
+            // SAFETY: the existing runtime probe establishes AVX/F16C support.
+            return unsafe { f16c::wide_l2_sum(data, factor) };
+        }
+        let mut sum = 0.0;
+        for &x in data {
+            let value = f64::from(x.to_f32()) * factor;
+            sum += value * value;
+        }
+        sum
+    }
+
     type Vector = [F16; 16];
     type Mask = [bool; 16];
     type IndexVector = [i32; 16];

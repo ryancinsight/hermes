@@ -323,6 +323,37 @@ pub trait BackendKernel<T: crate::scalar::Scalar>:
     /// ```
     unsafe fn sum_reduce(v: Self::Vector) -> T;
 
+    /// Sum squares in binary64 after scaling by a finite binary factor.
+    /// The caller supplies at most 256 elements.
+    ///
+    /// # Safety
+    /// The backend's target features must be available.
+    unsafe fn wide_l2_sum(data: &[T], factor: f64) -> f64
+    where
+        T: crate::scalar::FloatElement,
+    {
+        crate::ops::l2::wide_l2_sum(data, factor)
+    }
+
+    /// Normalize into uninitialized output without narrowing intermediate values.
+    ///
+    /// # Safety
+    /// The backend's target features must be available. Output must have at
+    /// least data.len() slots; input and output must not overlap.
+    unsafe fn wide_l2_write(
+        data: &[T],
+        out: &mut [core::mem::MaybeUninit<T>],
+        factor: f64,
+        inv_root: f64,
+    ) where
+        T: crate::scalar::FloatElement,
+    {
+        for (dst, &x) in out.iter_mut().zip(data) {
+            dst.write(T::from_f64((x.to_f64() * factor) * inv_root));
+        }
+    }
+
+
     // -------------------------------------------------------------------------
     // Masked Load / Store (merge masking: inactive lanes come from `src`)
     // -------------------------------------------------------------------------

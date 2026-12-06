@@ -60,6 +60,57 @@ fn lane_actives(mask: uint32x4_t) -> [bool; 4] {
 
 #[cfg(target_arch = "aarch64")]
 impl BackendKernel<f32> for Neon {
+    // SAFETY: target features are inherited; exact chunks bound every load.
+    #[target_feature(enable = "neon")]
+    #[inline]
+    unsafe fn wide_l2_sum(data: &[f32], factor: f64) -> f64 {
+        use core::arch::aarch64 as x;
+        let scale = x::vdupq_n_f64(factor);
+        let mut acc = [x::vdupq_n_f64(0.0); 4];
+        let mut chunks = data.chunks_exact(8);
+        for chunk in &mut chunks {
+            for (j, a) in acc.iter_mut().enumerate() {
+                let ptr = chunk.as_ptr().add(j * 2);
+                let value = x::vcvt_f64_f32(x::vld1_f32(ptr));
+                let value = x::vmulq_f64(value, scale);
+                *a = x::vaddq_f64(*a, x::vmulq_f64(value, value));
+            }
+        }
+        let total = x::vaddq_f64(x::vaddq_f64(acc[0], acc[1]), x::vaddq_f64(acc[2], acc[3]));
+        let mut sum = x::vaddvq_f64(total);
+        for &x in chunks.remainder() {
+            let value = f64::from(x) * factor;
+            sum += value * value;
+        }
+        sum
+    }
+
+    // SAFETY: inherited ISA and output contracts; exact chunks bound loads/stores.
+    #[target_feature(enable = "neon")]
+    #[inline]
+    unsafe fn wide_l2_write(
+        data: &[f32],
+        out: &mut [core::mem::MaybeUninit<f32>],
+        factor: f64,
+        inv_root: f64,
+    ) {
+        use core::arch::aarch64 as x;
+        let scale = x::vdupq_n_f64(factor);
+        let inv = x::vdupq_n_f64(inv_root);
+        let mut chunks = data.chunks_exact(2);
+        let mut targets = out.chunks_exact_mut(2);
+        for (chunk, target) in (&mut chunks).zip(&mut targets) {
+            let ptr = chunk.as_ptr();
+            let value = x::vcvt_f64_f32(x::vld1_f32(ptr));
+            let value = x::vmulq_f64(x::vmulq_f64(value, scale), inv);
+            let ptr = target.as_mut_ptr().cast::<f32>();
+            x::vst1_f32(ptr, x::vcvt_f32_f64(value));
+        }
+        for (&x, dst) in chunks.remainder().iter().zip(targets.into_remainder()) {
+            dst.write((f64::from(x) * factor * inv_root) as f32);
+        }
+    }
+
     type Vector = NeonF32Vec;
     type Mask = NeonF32Mask;
     /// Scalar index array — NEON has no native gather; emulated lane-by-lane.

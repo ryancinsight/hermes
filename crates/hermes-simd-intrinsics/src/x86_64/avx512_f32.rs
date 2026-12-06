@@ -58,6 +58,57 @@ unsafe fn cmp_mask_to_vector(mask: __mmask16) -> Avx512F32Vec {
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 impl BackendKernel<f32> for Avx512 {
+    // SAFETY: target features are inherited; exact chunks bound every load.
+    #[target_feature(enable = "avx512f")]
+    #[inline]
+    unsafe fn wide_l2_sum(data: &[f32], factor: f64) -> f64 {
+        use core::arch::x86_64 as x;
+        let scale = x::_mm512_set1_pd(factor);
+        let mut acc = [x::_mm512_setzero_pd(); 4];
+        let mut chunks = data.chunks_exact(32);
+        for chunk in &mut chunks {
+            for (j, a) in acc.iter_mut().enumerate() {
+                let ptr = chunk.as_ptr().add(j * 8);
+                let value = x::_mm512_cvtps_pd(x::_mm256_loadu_ps(ptr));
+                let value = x::_mm512_mul_pd(value, scale);
+                *a = x::_mm512_add_pd(*a, x::_mm512_mul_pd(value, value));
+            }
+        }
+        let total = x::_mm512_add_pd(x::_mm512_add_pd(acc[0], acc[1]), x::_mm512_add_pd(acc[2], acc[3]));
+        let mut sum = x::_mm512_reduce_add_pd(total);
+        for &x in chunks.remainder() {
+            let value = f64::from(x) * factor;
+            sum += value * value;
+        }
+        sum
+    }
+
+    // SAFETY: inherited ISA and output contracts; exact chunks bound loads/stores.
+    #[target_feature(enable = "avx512f")]
+    #[inline]
+    unsafe fn wide_l2_write(
+        data: &[f32],
+        out: &mut [core::mem::MaybeUninit<f32>],
+        factor: f64,
+        inv_root: f64,
+    ) {
+        use core::arch::x86_64 as x;
+        let scale = x::_mm512_set1_pd(factor);
+        let inv = x::_mm512_set1_pd(inv_root);
+        let mut chunks = data.chunks_exact(8);
+        let mut targets = out.chunks_exact_mut(8);
+        for (chunk, target) in (&mut chunks).zip(&mut targets) {
+            let ptr = chunk.as_ptr();
+            let value = x::_mm512_cvtps_pd(x::_mm256_loadu_ps(ptr));
+            let value = x::_mm512_mul_pd(x::_mm512_mul_pd(value, scale), inv);
+            let ptr = target.as_mut_ptr().cast::<f32>();
+            x::_mm256_storeu_ps(ptr, x::_mm512_cvtpd_ps(value));
+        }
+        for (&x, dst) in chunks.remainder().iter().zip(targets.into_remainder()) {
+            dst.write((f64::from(x) * factor * inv_root) as f32);
+        }
+    }
+
     type Vector = Avx512F32Vec;
     /// Native AVX-512 16-bit mask register. Bit `i` set → lane `i` active.
     type Mask = __mmask16;

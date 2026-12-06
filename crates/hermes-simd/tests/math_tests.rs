@@ -216,3 +216,89 @@ fn test_math_fn_zero_runtime_state() {
     assert_eq!(size_of::<Mul>(), 0);
     assert_eq!(size_of::<Div>(), 0);
 }
+
+// Independent manufactured directions and range boundaries.
+fn extreme_l2<Arch>()
+where
+    Arch: hermes_simd_core::arch::SimdArch
+        + hermes_simd_core::kernel::SimdKernel<f32>
+        + hermes_simd_core::kernel::SimdKernel<f64>
+        + hermes_simd_core::kernel::SimdKernel<eunomia::F16>,
+{
+    use eunomia::F16;
+    for x in [1e20_f32, 1e-30, f32::MAX, f32::from_bits(1)] {
+        let data = [x, -x];
+        let cow = SimdCow::<f32, Arch, Unaligned>::borrow_slice(&data).unwrap();
+        let unit = cow.normalize();
+        assert!(matches!(unit, SimdCow::Owned(_)));
+        assert!((unit.as_ref()[0] - 0.5_f32.sqrt()).abs() <= f32::EPSILON);
+        assert!((unit.as_ref()[1] + 0.5_f32.sqrt()).abs() <= f32::EPSILON);
+        let expected = (f64::from(x) * 2.0_f64.sqrt()) as f32;
+        assert_eq!(cow.norm(), expected);
+    }
+    for x in [1e200_f64, 1e-200, f64::MAX, f64::from_bits(1)] {
+        let data = [x, -x];
+        let cow = SimdCow::<f64, Arch, Unaligned>::borrow_slice(&data).unwrap();
+        let unit = cow.normalize();
+        assert!((unit.as_ref()[0] - 0.5_f64.sqrt()).abs() <= f64::EPSILON);
+        assert!((unit.as_ref()[1] + 0.5_f64.sqrt()).abs() <= f64::EPSILON);
+        assert!((cow.norm() - x.hypot(x)).abs() <= x * 4.0 * f64::EPSILON
+            || cow.norm() == x.hypot(x));
+    }
+    // Full native blocks, non-multiple tails and reduced-precision accumulation.
+    for n in [17, 255, 256, 257, 70_000] {
+        let data = vec![F16::from_f32(300.0); n];
+        let cow = SimdCow::<F16, Arch, Unaligned>::borrow_slice(&data).unwrap();
+        let unit = cow.normalize();
+        let expected = F16::from_f64(1.0 / (n as f64).sqrt());
+        assert!(unit.as_ref().iter().all(|x| *x == expected));
+    }
+    for n in [33, 257] {
+        let data = vec![1e20_f32; n];
+        let cow = SimdCow::<f32, Arch, Unaligned>::borrow_slice(&data).unwrap();
+        let unit = cow.normalize();
+        let expected = (1.0 / (n as f64).sqrt()) as f32;
+        assert!(unit.as_ref().iter().all(|x| (*x - expected).abs() <= f32::EPSILON));
+        let mut data = data;
+        data[0] = f32::INFINITY;
+        data[n - 1] = f32::NAN;
+        let cow = SimdCow::<f32, Arch, Unaligned>::borrow_slice(&data).unwrap();
+        assert!(cow.norm().is_nan());
+        assert!(cow.norm_sq().is_nan());
+        assert!(cow.normalize().as_ref().iter().all(|x| x.is_nan()));
+        data[n - 1] = -1.0;
+        let cow = SimdCow::<f32, Arch, Unaligned>::borrow_slice(&data).unwrap();
+        assert_eq!(cow.norm(), f32::INFINITY);
+        let unit = cow.normalize();
+        assert!(unit.as_ref()[0].is_nan());
+        assert_eq!(unit.as_ref()[n - 1].to_bits(), (-0.0_f32).to_bits());
+    }
+}
+
+#[test]
+fn stable_l2_scalar() {
+    extreme_l2::<Scalar>();
+}
+
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn stable_l2_x86() {
+    use hermes_simd::{Avx2, Avx512};
+    use hermes_simd_core::arch::SimdArch;
+    if Avx2::is_runtime_supported() {
+        extreme_l2::<Avx2>();
+    }
+    if Avx512::is_runtime_supported() {
+        extreme_l2::<Avx512>();
+    }
+}
+
+#[cfg(target_arch = "aarch64")]
+#[test]
+fn stable_l2_neon() {
+    use hermes_simd::Neon;
+    use hermes_simd_core::arch::SimdArch;
+    if Neon::is_runtime_supported() {
+        extreme_l2::<Neon>();
+    }
+}
