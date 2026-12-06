@@ -383,3 +383,38 @@ where
 fn stable_l2_scalar_half_blocks() {
     exhaustive_half_blocks::<Scalar>();
 }
+
+// Test output conversion independently of the reduction, including values on
+// either side of a midpoint that round to the same intermediate binary32.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn stable_l2_f16_output_midpoints() {
+    use eunomia::F16;
+    use hermes_simd::Avx2;
+    use hermes_simd_core::{arch::SimdArch, kernel::SimdReduce};
+    if !Avx2::is_runtime_supported() {
+        return;
+    }
+    let input = [F16::from_f32(1.0); 9];
+    for bits in 0..0x3c00_u16 {
+        let a = f64::from(F16::from_bits(bits).to_f32());
+        let b = f64::from(F16::from_bits(bits + 1).to_f32());
+        let midpoint = (a + b) * 0.5;
+        for value in [
+            f64::from_bits(midpoint.to_bits() - 1),
+            midpoint,
+            f64::from_bits(midpoint.to_bits() + 1),
+        ] {
+            let mut output = [core::mem::MaybeUninit::uninit(); 9];
+            // SAFETY: runtime support and disjoint, equal-length buffers.
+            unsafe {
+                <Avx2 as SimdReduce<F16>>::wide_l2_write(&input, &mut output, 1.0, value);
+            }
+            for element in output {
+                // SAFETY: the output operation initialized every element.
+                let got = unsafe { element.assume_init() };
+                assert_eq!(got.to_bits(), F16::from_f64(value).to_bits());
+            }
+        }
+    }
+}

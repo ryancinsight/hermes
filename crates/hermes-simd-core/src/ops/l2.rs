@@ -12,25 +12,47 @@ pub(crate) struct L2 {
 impl L2 {
     // SAFETY: caller proves that Arch can execute on this host.
     pub(crate) unsafe fn reduce<T: FloatElement, Arch: SimdReduce<T>>(data: &[T]) -> Self {
-        // Narrower formats have enough exponent range in binary64 even after
-        // squaring and summing an entire addressable slice.
-        // FloatElement is sealed: only f64 and its transparent F64 wrapper
-        // occupy eight bytes. MAX_VALUE is not a finite-format discriminator.
-        let exponent = if core::mem::size_of::<T>() == core::mem::size_of::<f64>() {
-            let mut max = 0.0_f64;
-            for &x in data {
-                let x = x.to_f64().abs();
-                if x.is_finite() {
-                    max = max.max(x);
-                }
+        // Binary32 and narrower have sufficient range in binary64 even
+        // after squaring and summing an entire addressable slice.
+        // SAFETY: inherited ISA proof.
+        let unscaled = unsafe { Self::sum::<T, Arch>(data, 1.0) };
+        if core::mem::size_of::<T>() != core::mem::size_of::<f64>() || data.is_empty() {
+            return Self {
+                exponent: 0,
+                sum: unscaled,
+            };
+        }
+        // In this window all potentially lost subnormal products combined
+        // contribute < 2^-160 relative error (even with 2^64 lanes).
+        // The upper bound leaves ample headroom from overflow. This is a
+        // range guard, not a lower-precision arithmetic fast path.
+        const LOWER: f64 = f64::from_bits(173_u64 << 52); // 2^-850
+        const UPPER: f64 = f64::from_bits(1873_u64 << 52); // 2^850
+        if (LOWER..=UPPER).contains(&unscaled) {
+            return Self {
+                exponent: 0,
+                sum: unscaled,
+            };
+        }
+        // Outside the proven window, retain the scaled reference algorithm.
+        let mut max = 0.0_f64;
+        for &x in data {
+            let x = x.to_f64().abs();
+            if x.is_finite() {
+                max = max.max(x);
             }
-            <f64 as FloatElement>::binary_exponent(max)
-                .unwrap_or(0)
-                .clamp(-1022, 1022)
-        } else {
-            0
-        };
+        }
+        let exponent = <f64 as FloatElement>::binary_exponent(max)
+            .unwrap_or(0)
+            .clamp(-1022, 1022);
         let factor = <f64 as FloatElement>::scale_binary(1.0, -exponent);
+        // SAFETY: inherited ISA proof.
+        let sum = unsafe { Self::sum::<T, Arch>(data, factor) };
+        Self { exponent, sum }
+    }
+
+    #[inline]
+    unsafe fn sum<T: FloatElement, Arch: SimdReduce<T>>(data: &[T], factor: f64) -> f64 {
         let mut sum = 0.0_f64;
         let mut correction = 0.0_f64;
         for block in data.chunks(BLOCK) {
@@ -47,21 +69,26 @@ impl L2 {
                 correction = 0.0;
             }
         }
-        Self { exponent, sum }
+        sum
     }
 
     pub(crate) fn norm_sq<T: FloatElement>(&self) -> T {
-        T::from_f64(<f64 as FloatElement>::scale_binary(
-            self.sum,
-            2 * self.exponent,
-        ))
+        let value = if self.exponent == 0 {
+            self.sum
+        } else {
+            <f64 as FloatElement>::scale_binary(self.sum, 2 * self.exponent)
+        };
+        T::from_f64(value)
     }
 
     pub(crate) fn norm<T: FloatElement>(&self) -> T {
-        T::from_f64(<f64 as FloatElement>::scale_binary(
-            <f64 as Scalar>::sqrt(self.sum),
-            self.exponent,
-        ))
+        let root = <f64 as Scalar>::sqrt(self.sum);
+        let value = if self.exponent == 0 {
+            root
+        } else {
+            <f64 as FloatElement>::scale_binary(root, self.exponent)
+        };
+        T::from_f64(value)
     }
 
     pub(crate) fn is_zero(&self) -> bool {
@@ -70,7 +97,11 @@ impl L2 {
 
     pub(crate) fn normalization_factors(&self) -> (f64, f64) {
         (
-            <f64 as FloatElement>::scale_binary(1.0, -self.exponent),
+            if self.exponent == 0 {
+                1.0
+            } else {
+                <f64 as FloatElement>::scale_binary(1.0, -self.exponent)
+            },
             1.0 / <f64 as Scalar>::sqrt(self.sum),
         )
     }
