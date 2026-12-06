@@ -14,6 +14,7 @@ impl L2 {
     pub(crate) unsafe fn reduce<T: FloatElement, Arch: SimdReduce<T>>(data: &[T]) -> Self {
         const LOWER: f64 = f64::from_bits(173_u64 << 52); // 2^-850
         const UPPER: f64 = f64::from_bits(1873_u64 << 52); // 2^850
+
         // Binary32 and narrower have sufficient range in binary64 even
         // after squaring and summing an entire addressable slice.
         // SAFETY: inherited ISA proof.
