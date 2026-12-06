@@ -6,7 +6,7 @@ use std::hint::black_box;
 
 fn bench_arch<Arch: SimdArch + SimdKernel<f32>>(c: &mut Criterion) {
     let mut group = c.benchmark_group(format!("l2/{}", Arch::NAME));
-    for n in [32, 256, 4096, 65536, 1048576] {
+    for n in [32, 256, 4_096, 65_536, 1_048_576] {
         let data: Vec<f32> = (0..n).map(|i| (i % 31) as f32 / 31.0 + 0.1).collect();
         let cow = SimdCow::<f32, Arch, Unaligned>::borrow_slice(&data).unwrap();
         group.bench_with_input(BenchmarkId::new("legacy_norm", n), &cow, |b, x| {
