@@ -150,6 +150,7 @@ where
     /// Squared Euclidean norm, rounded to storage precision at return.
     /// The final result may legitimately overflow or underflow.
     #[inline]
+    #[must_use]
     pub fn norm_sq(&self) -> T {
         self.l2().norm_sq()
     }

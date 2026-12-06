@@ -339,7 +339,7 @@ pub trait BackendKernel<T: crate::scalar::Scalar>:
     ///
     /// # Safety
     /// The backend's target features must be available. Output must have at
-    /// least data.len() slots; input and output must not overlap.
+    /// least `data.len()` slots; input and output must not overlap.
     unsafe fn wide_l2_write(
         data: &[T],
         out: &mut [core::mem::MaybeUninit<T>],
