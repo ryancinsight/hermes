@@ -70,6 +70,6 @@ fn stable_l2_allocation_contract() {
     let zeros = AlignedVec::<f32, Aligned<64>>::from_slice(&[0.0; 33]);
     let zero = Cow::borrow_slice(zeros.as_slice()).unwrap();
     assert_eq!(measured(|| zero.normalize()).1, 1);
-    let empty = Cow::borrow_slice(&[]).unwrap();
+    let empty = Cow::borrow_slice(&storage.as_slice()[..0]).unwrap();
     assert_eq!(measured(|| empty.normalize()).1, 0);
 }
