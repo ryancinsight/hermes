@@ -12,6 +12,8 @@ pub(crate) struct L2 {
 impl L2 {
     // SAFETY: caller proves that Arch can execute on this host.
     pub(crate) unsafe fn reduce<T: FloatElement, Arch: SimdReduce<T>>(data: &[T]) -> Self {
+        const LOWER: f64 = f64::from_bits(173_u64 << 52); // 2^-850
+        const UPPER: f64 = f64::from_bits(1873_u64 << 52); // 2^850
         // Binary32 and narrower have sufficient range in binary64 even
         // after squaring and summing an entire addressable slice.
         // SAFETY: inherited ISA proof.
@@ -26,8 +28,6 @@ impl L2 {
         // contribute < 2^-160 relative error (even with 2^64 lanes).
         // The upper bound leaves ample headroom from overflow. This is a
         // range guard, not a lower-precision arithmetic fast path.
-        const LOWER: f64 = f64::from_bits(173_u64 << 52); // 2^-850
-        const UPPER: f64 = f64::from_bits(1873_u64 << 52); // 2^850
         if (LOWER..=UPPER).contains(&unscaled) {
             return Self {
                 exponent: 0,
