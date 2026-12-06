@@ -34,7 +34,6 @@ pub trait SimdReduce<T: Scalar>: SimdStorage<T> + Sealed {
     ) where
         T: crate::scalar::FloatElement;
 
-
     /// Sums active lanes and ignores inactive lanes.
     ///
     /// # Safety

@@ -353,7 +353,6 @@ pub trait BackendKernel<T: crate::scalar::Scalar>:
         }
     }
 
-
     // -------------------------------------------------------------------------
     // Masked Load / Store (merge masking: inactive lanes come from `src`)
     // -------------------------------------------------------------------------

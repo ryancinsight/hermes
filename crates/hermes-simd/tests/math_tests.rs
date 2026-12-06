@@ -242,8 +242,9 @@ where
         let unit = cow.normalize();
         assert!((unit.as_ref()[0] - 0.5_f64.sqrt()).abs() <= f64::EPSILON);
         assert!((unit.as_ref()[1] + 0.5_f64.sqrt()).abs() <= f64::EPSILON);
-        assert!((cow.norm() - x.hypot(x)).abs() <= x * 4.0 * f64::EPSILON
-            || cow.norm() == x.hypot(x));
+        assert!(
+            (cow.norm() - x.hypot(x)).abs() <= x * 4.0 * f64::EPSILON || cow.norm() == x.hypot(x)
+        );
     }
     // Full native blocks, non-multiple tails and reduced-precision accumulation.
     for n in [17, 255, 256, 257, 70_000] {
@@ -258,7 +259,10 @@ where
         let cow = SimdCow::<f32, Arch, Unaligned>::borrow_slice(&data).unwrap();
         let unit = cow.normalize();
         let expected = (1.0 / (n as f64).sqrt()) as f32;
-        assert!(unit.as_ref().iter().all(|x| (*x - expected).abs() <= f32::EPSILON));
+        assert!(unit
+            .as_ref()
+            .iter()
+            .all(|x| (*x - expected).abs() <= f32::EPSILON));
         let mut data = data;
         data[0] = f32::INFINITY;
         data[n - 1] = f32::NAN;

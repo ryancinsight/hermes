@@ -60,7 +60,10 @@ impl BackendKernel<f64> for Avx512 {
                 *a = x::_mm512_add_pd(*a, x::_mm512_mul_pd(value, value));
             }
         }
-        let total = x::_mm512_add_pd(x::_mm512_add_pd(acc[0], acc[1]), x::_mm512_add_pd(acc[2], acc[3]));
+        let total = x::_mm512_add_pd(
+            x::_mm512_add_pd(acc[0], acc[1]),
+            x::_mm512_add_pd(acc[2], acc[3]),
+        );
         let mut sum = x::_mm512_reduce_add_pd(total);
         for &x in chunks.remainder() {
             let value = x * factor;
@@ -91,7 +94,7 @@ impl BackendKernel<f64> for Avx512 {
             x::_mm512_storeu_pd(ptr, value);
         }
         for (&x, dst) in chunks.remainder().iter().zip(targets.into_remainder()) {
-            dst.write((x * factor * inv_root));
+            dst.write(x * factor * inv_root);
         }
     }
 

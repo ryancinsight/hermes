@@ -87,7 +87,10 @@ impl BackendKernel<f64> for Avx2 {
                 *a = x::_mm256_add_pd(*a, x::_mm256_mul_pd(value, value));
             }
         }
-        let total = x::_mm256_add_pd(x::_mm256_add_pd(acc[0], acc[1]), x::_mm256_add_pd(acc[2], acc[3]));
+        let total = x::_mm256_add_pd(
+            x::_mm256_add_pd(acc[0], acc[1]),
+            x::_mm256_add_pd(acc[2], acc[3]),
+        );
         let mut lanes = [0.0; 4];
         x::_mm256_storeu_pd(lanes.as_mut_ptr(), total);
         let mut sum = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3]);
@@ -120,7 +123,7 @@ impl BackendKernel<f64> for Avx2 {
             x::_mm256_storeu_pd(ptr, value);
         }
         for (&x, dst) in chunks.remainder().iter().zip(targets.into_remainder()) {
-            dst.write((x * factor * inv_root));
+            dst.write(x * factor * inv_root);
         }
     }
 

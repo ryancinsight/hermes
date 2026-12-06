@@ -103,7 +103,7 @@ impl BackendKernel<f64> for Neon {
             x::vst1q_f64(ptr, value);
         }
         for (&x, dst) in chunks.remainder().iter().zip(targets.into_remainder()) {
-            dst.write((x * factor * inv_root));
+            dst.write(x * factor * inv_root);
         }
     }
 
