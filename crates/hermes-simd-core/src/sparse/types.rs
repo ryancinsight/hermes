@@ -589,13 +589,29 @@ impl<T, const BM: usize, const BN: usize, V: AsRef<[T]>, I: AsRef<[i32]>> Sparse
         if block_col.len() < self.nblocks {
             return Err(crate::SimdError::LengthMismatch);
         }
-        for b in 0..self.nblocks {
-            let br = block_row[b];
-            let bc = block_col[b];
-            if br < 0 || br as usize + BM > self.nrows {
-                return Err(crate::SimdError::IndexOutOfBounds);
-            }
-            if bc < 0 || bc as usize + BN > self.ncols {
+        if self.nblocks == 0 {
+            return Ok(());
+        }
+        // Compute the largest valid origin instead of adding a block
+        // dimension to each untrusted coordinate.
+        let last_row = self
+            .nrows
+            .checked_sub(BM)
+            .ok_or(crate::SimdError::IndexOutOfBounds)?;
+        let last_col = self
+            .ncols
+            .checked_sub(BN)
+            .ok_or(crate::SimdError::IndexOutOfBounds)?;
+        // The unsigned representations of negative coordinates are all above
+        // i32::MAX. Cap the bounds so one comparison per axis rejects both
+        // negative origins and origins beyond the matrix.
+        let last_row = last_row.min(i32::MAX as usize) as u32;
+        let last_col = last_col.min(i32::MAX as usize) as u32;
+        for (&row, &col) in block_row[..self.nblocks]
+            .iter()
+            .zip(&block_col[..self.nblocks])
+        {
+            if row.cast_unsigned() > last_row || col.cast_unsigned() > last_col {
                 return Err(crate::SimdError::IndexOutOfBounds);
             }
         }

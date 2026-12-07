@@ -17,7 +17,7 @@
 
 use hermes_simd_core::{
     arch::SimdArch,
-    kernel::{SimdArith, SimdLoadStore, SimdPermute},
+    kernel::{SimdArith, SimdLoadStore, SimdPermute, MAX_SIMD_LANES},
     scalar::Scalar,
     view::SimdError,
 };
@@ -27,7 +27,33 @@ mod dot;
 
 pub use dot::interleaved_complex_dot;
 
-const MAX_STACK_LANES: usize = 128;
+/// Folds one interleaved accumulator in lane order, with one spill. The
+/// backend store initializes every lane the fold reads.
+///
+/// # Safety
+/// The current processor must support the target features required by `A`.
+#[inline(always)]
+unsafe fn fold_complex_accumulator<T, A>(acc: A::Vector) -> (T, T)
+where
+    T: Scalar,
+    A: SimdLoadStore<T>,
+{
+    const { A::LANE_BOUND_CHECK };
+    let mut scratch = [core::mem::MaybeUninit::<T>::uninit(); MAX_SIMD_LANES];
+    // SAFETY: the lane bound guarantees room for one full register. Only
+    // that initialized prefix is viewed as scalars after the store.
+    let lanes = unsafe {
+        A::store_unaligned(scratch.as_mut_ptr().cast(), acc);
+        core::slice::from_raw_parts(scratch.as_ptr().cast::<T>(), A::LANE_COUNT)
+    };
+    let mut re = T::ZERO;
+    let mut im = T::ZERO;
+    for &[r, i] in lanes.as_chunks::<2>().0 {
+        re = re + r;
+        im = im + i;
+    }
+    (re, im)
+}
 
 /// Exact negation for any [`Scalar`]: sign-bit flip for float-family types
 /// (IEEE negation — `ZERO - x` would lose the sign of `+0.0`), arithmetic
@@ -365,43 +391,36 @@ where
     let mut im = T::ZERO;
 
     if lanes >= 2 && lanes & 1 == 0 && lanes <= real.len() {
-        assert!(
-            lanes <= MAX_STACK_LANES,
-            "SIMD lane count exceeds stack buffer"
-        );
         // Interleaving one real register with itself expands its low and high
         // halves into the two adjacent-pair registers matching 2*lanes weight
         // values. Independent accumulators preserve the existing complex-dot
         // reduction partition while breaking the loop-carried dependency.
         // SAFETY: feature availability is guaranteed by the dispatching caller.
         let (mut acc0, mut acc1) = unsafe { (A::zero(), A::zero()) };
-        while offset + lanes <= real.len() {
-            let weight_offset = offset * 2;
-            // SAFETY: the loop proves `offset + lanes <= real.len()` and the
-            // preflight proves `weights.len() == 2 * real.len()`, so the real
-            // load and both adjacent weight loads cover initialized elements.
-            // `A`'s target features are guaranteed by the dispatching caller.
+        while real.len() - offset >= 2 * lanes {
+            // SAFETY: the loop bounds two real registers and validation
+            // guarantees twice as many weights. Features are checked above.
             unsafe {
-                let rv = A::load_unaligned(real.as_ptr().add(offset));
-                let (real_lo, real_hi) = A::interleave(rv, rv);
-                let weight_lo = A::load_unaligned(weights.as_ptr().add(weight_offset));
-                let weight_hi = A::load_unaligned(weights.as_ptr().add(weight_offset + lanes));
-                acc0 = A::add(acc0, A::mul(real_lo, weight_lo));
-                acc1 = A::add(acc1, A::mul(real_hi, weight_hi));
+                let (lo0, hi0) = real_complex_products::<T, A>(real, weights, offset);
+                let (lo1, hi1) = real_complex_products::<T, A>(real, weights, offset + lanes);
+                // Add each product in the same order as the single-register loop.
+                acc0 = A::add(A::add(acc0, lo0), lo1);
+                acc1 = A::add(A::add(acc1, hi0), hi1);
+            }
+            offset += 2 * lanes;
+        }
+        if real.len() - offset >= lanes {
+            // SAFETY: the remaining input spans one full register and its
+            // weights. The loop and this tail share the feature contract.
+            unsafe {
+                let (lo, hi) = real_complex_products::<T, A>(real, weights, offset);
+                acc0 = A::add(acc0, lo);
+                acc1 = A::add(acc1, hi);
             }
             offset += lanes;
         }
         // SAFETY: same feature contract as above.
-        let acc = unsafe { A::add(acc0, acc1) };
-        let mut buf = [T::ZERO; MAX_STACK_LANES];
-        // SAFETY: `buf` holds at least `lanes` elements (asserted above).
-        unsafe { A::store_unaligned(buf.as_mut_ptr(), acc) };
-        let mut lane = 0usize;
-        while lane < lanes {
-            re = re + buf[lane];
-            im = im + buf[lane + 1];
-            lane += 2;
-        }
+        (re, im) = unsafe { fold_complex_accumulator::<T, A>(A::add(acc0, acc1)) };
     }
 
     let mut index = offset;
@@ -412,6 +431,34 @@ where
     }
 
     (re, im)
+}
+
+/// Produces two interleaved product registers for one register of real input.
+///
+/// # Safety
+/// `A` must be supported. The input must contain a full register at `offset`,
+/// and `weights` must contain its corresponding pairs.
+#[inline(always)]
+unsafe fn real_complex_products<T, A>(
+    real: &[T],
+    weights: &[T],
+    offset: usize,
+) -> (A::Vector, A::Vector)
+where
+    T: Scalar,
+    A: SimdArith<T> + SimdLoadStore<T> + SimdPermute<T>,
+{
+    // SAFETY: the caller guarantees that the three loads are in bounds and
+    // that the host supports the architecture's operations.
+    unsafe {
+        let real = A::load_unaligned(real.as_ptr().add(offset));
+        let (lo, hi) = A::interleave(real, real);
+        let weights = weights.as_ptr().add(offset * 2);
+        (
+            A::mul(lo, A::load_unaligned(weights)),
+            A::mul(hi, A::load_unaligned(weights.add(A::LANE_COUNT))),
+        )
+    }
 }
 
 #[runtime_dispatch(avx512f, avx2, neon, scalar)]

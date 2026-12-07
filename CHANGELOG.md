@@ -18,6 +18,18 @@
   slice cast and the signed CSR validator and kernels, avoiding copies for
   consumers whose unsigned indices and offsets fit in `i32`.
 
+### Changed
+
+- `hermes-simd` specializes its shared NTT butterfly for moduli up to
+  `2^32`, where a reduced product fits in `u64`. Larger moduli retain
+  exact widened multiplication. Both paths reduce the sum with one
+  conditional subtraction and accept noncanonical inputs.
+
+- `hermes-simd` processes two real input registers per complex dot
+  iteration while preserving the order of floating-point additions.
+  Real and complex dot kernels share a single-register reduction that
+  uses the backend lane bound and initializes only the stored lanes.
+
 ### Fixed
 
 - NUMA locality caches only verified native observations; absent pages, invalid

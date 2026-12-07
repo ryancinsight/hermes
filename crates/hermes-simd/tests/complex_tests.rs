@@ -187,6 +187,36 @@ fn real_interleaved_complex_dot_matches_reference_and_runtime() {
     check_type!(f64);
 }
 
+#[test]
+fn real_interleaved_complex_dot_preserves_register_accumulation_order() {
+    let lanes = <PreferredArch as hermes_simd::SimdStorage<f64>>::LANE_COUNT;
+    let n = 4 * lanes + 1;
+    let real = vec![1.0_f64; n];
+    let mut weights = vec![0.0_f64; 2 * n];
+    let large = 2.0_f64.powi(60);
+    // The first lane of each register feeds the same accumulator lanes.
+    // Pairing the first and third register separately would round away 1
+    // and -2 before cancellation. The last pair exercises the scalar tail.
+    for (group, pair) in [
+        [large, -large],
+        [-large, large],
+        [1.0, -2.0],
+        [0.0, 0.0],
+        [2.0, 4.0],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let offset = 2 * group * lanes;
+        weights[offset..offset + 2].copy_from_slice(&pair);
+    }
+
+    assert_eq!(
+        real_interleaved_complex_dot::<f64, PreferredArch>(&real, &weights).unwrap(),
+        (3.0, 2.0)
+    );
+}
+
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[test]
 fn real_interleaved_complex_dot_rejects_an_unsupported_explicit_architecture() {
