@@ -103,7 +103,7 @@ pub fn verify_numa_locality(ptr: *const u8, size: usize, expected_node: u32) -> 
     if size == 0 {
         return true;
     }
-    if ptr.is_null() || (ptr as usize).checked_add(size).is_none() {
+    if ptr.is_null() || ptr.addr().checked_add(size).is_none() {
         return false;
     }
     if !cfg!(all(
@@ -116,7 +116,7 @@ pub fn verify_numa_locality(ptr: *const u8, size: usize, expected_node: u32) -> 
     #[cfg(feature = "std")]
     {
         verify_numa_locality_cached(
-            ptr as usize,
+            ptr.addr(),
             size,
             expected_node,
             get_alloc_generation(),
@@ -212,7 +212,10 @@ fn linux_page_local(status: i32, expected_node: u32) -> bool {
 
 #[cfg(any(all(test, feature = "std"), all(windows, not(miri))))]
 fn windows_page_local(flags: usize, expected_node: u32) -> bool {
-    flags & 1 != 0 && flags & (1 << 31) == 0 && ((flags >> 16) & 0x3f) == expected_node as usize
+    flags & 1 != 0
+        && flags & (1 << 31) == 0
+        && ((flags >> 16) & 0x3f)
+            == usize::try_from(expected_node).expect("invariant: u32 fits usize")
 }
 
 #[cfg(all(windows, not(miri)))]
@@ -247,15 +250,16 @@ fn verify_numa_locality_os(ptr: *const u8, size: usize, expected_node: u32) -> b
     const CHUNK_SIZE: usize = 64;
     let mut highest = 0;
     // SAFETY: the API writes one ULONG through a valid exclusive pointer.
-    if unsafe { GetNumaHighestNodeNumber(&mut highest) } == 0 || highest > 63 {
+    if unsafe { GetNumaHighestNodeNumber(&raw mut highest) } == 0 || highest > 63 {
         // Working-set node IDs have only six bits; do not certify ambiguous IDs.
         return false;
     }
     let mut info = core::mem::MaybeUninit::<SystemInfo>::uninit();
     // SAFETY: the repr(C) structure matches SYSTEM_INFO; the call fills it.
     unsafe { GetSystemInfo(info.as_mut_ptr()) };
-    let page_size = unsafe { info.assume_init() }.page_size as usize;
-    let Some((start_page, pages_count)) = page_span(ptr as usize, size, page_size) else {
+    let page_size = usize::try_from(unsafe { info.assume_init() }.page_size)
+        .expect("invariant: u32 fits usize");
+    let Some((start_page, pages_count)) = page_span(ptr.addr(), size, page_size) else {
         return false;
     };
     let mut entries = [WorkingSetEntry {
@@ -266,10 +270,12 @@ fn verify_numa_locality_os(ptr: *const u8, size: usize, expected_node: u32) -> b
     while checked < pages_count {
         let chunk_len = core::cmp::min(pages_count - checked, CHUNK_SIZE);
         for (offset, entry) in entries[..chunk_len].iter_mut().enumerate() {
-            entry.virtual_address = (start_page + (checked + offset) * page_size) as *mut c_void;
+            entry.virtual_address = core::ptr::null_mut::<c_void>()
+                .with_addr(start_page + (checked + offset) * page_size);
             entry.virtual_attributes = 0;
         }
-        let bytes = (chunk_len * core::mem::size_of::<WorkingSetEntry>()) as u32;
+        let bytes = u32::try_from(chunk_len * core::mem::size_of::<WorkingSetEntry>())
+            .expect("invariant: chunk byte count fits u32");
         // SAFETY: the buffer contains chunk_len initialized ABI-compatible
         // entries. The OS queries their addresses without dereferencing them here.
         let result = unsafe {
@@ -309,7 +315,7 @@ fn verify_numa_locality_os(ptr: *const u8, size: usize, expected_node: u32) -> b
     let Ok(page_size) = usize::try_from(unsafe { getpagesize() }) else {
         return false;
     };
-    let Some((start_page, pages_count)) = page_span(ptr as usize, size, page_size) else {
+    let Some((start_page, pages_count)) = page_span(ptr.addr(), size, page_size) else {
         return false;
     };
     let mut pages = [core::ptr::null_mut(); CHUNK_SIZE];
@@ -318,7 +324,8 @@ fn verify_numa_locality_os(ptr: *const u8, size: usize, expected_node: u32) -> b
     while checked < pages_count {
         let chunk_len = core::cmp::min(pages_count - checked, CHUNK_SIZE);
         for (offset, address) in pages[..chunk_len].iter_mut().enumerate() {
-            *address = (start_page + (checked + offset) * page_size) as *mut c_void;
+            *address = core::ptr::null_mut::<c_void>()
+                .with_addr(start_page + (checked + offset) * page_size);
         }
         statuses[..chunk_len].fill(-1);
         // SAFETY: both buffers cover chunk_len entries; a null nodes pointer
