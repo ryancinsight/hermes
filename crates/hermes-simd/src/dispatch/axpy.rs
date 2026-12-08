@@ -36,6 +36,9 @@ where
     T: Scalar,
     A: SimdArch + SimdKernel<T>,
 {
+    // The body below seeds and steps exactly four accumulators while
+    // striding by `LANE_COUNT * UNROLL_FACTOR`; pin the factor it assumes.
+    const { A::UNROLL_BOUND_CHECK };
     if x.len() != out.len() {
         return Err(SimdError::LengthMismatch);
     }
@@ -157,6 +160,9 @@ where
     T: Scalar,
     A: SimdArch + SimdKernel<T>,
 {
+    // The body below seeds and steps exactly four accumulators while
+    // striding by `LANE_COUNT * UNROLL_FACTOR`; pin the factor it assumes.
+    const { A::UNROLL_BOUND_CHECK };
     if a.len() != b.len() || a.len() != out.len() {
         return Err(SimdError::LengthMismatch);
     }
@@ -249,6 +255,9 @@ where
     T: Scalar,
     A: SimdArch + SimdKernel<T>,
 {
+    // The body below seeds and steps exactly four accumulators while
+    // striding by `LANE_COUNT * UNROLL_FACTOR`; pin the factor it assumes.
+    const { A::UNROLL_BOUND_CHECK };
     if x_a.len() != out_a.len() || x_b.len() != out_b.len() || out_a.len() != out_b.len() {
         return Err(SimdError::LengthMismatch);
     }
