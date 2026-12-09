@@ -32,6 +32,9 @@ where
     /// Zero-cost: `_op` is a ZST erased entirely by the compiler.
     #[inline]
     pub fn reduce<Op: ReductionOp<T>>(&self, _op: Op) -> T {
+        // The body below seeds and steps exactly four accumulators while
+        // striding by `LANE_COUNT * UNROLL_FACTOR`; pin the factor it assumes.
+        const { Arch::UNROLL_BOUND_CHECK };
         let data = self.as_slice();
         let len = data.len();
         if len == 0 {
@@ -178,6 +181,9 @@ where
     where
         ORef: 'a,
     {
+        // The body below seeds and steps exactly four accumulators while
+        // striding by `LANE_COUNT * UNROLL_FACTOR`; pin the factor it assumes.
+        const { Arch::UNROLL_BOUND_CHECK };
         crate::view::check_lengths_equal(self.len(), other.len())?;
         let len = self.len();
         let lane_count = Arch::LANE_COUNT;

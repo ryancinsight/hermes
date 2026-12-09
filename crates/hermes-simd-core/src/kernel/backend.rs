@@ -166,6 +166,21 @@ pub trait BackendKernel<T: crate::scalar::Scalar>:
     /// Loop unrolling register accumulation factor to break loop-carried dependency chains.
     const UNROLL_FACTOR: usize = 4;
 
+    /// Compile-time guard that [`UNROLL_FACTOR`](Self::UNROLL_FACTOR) is the
+    /// four-way unroll the reduction and dispatch kernels are written
+    /// against: their bodies seed and step exactly four accumulators while
+    /// their stride is `LANE_COUNT * UNROLL_FACTOR`, so a larger value would
+    /// silently skip elements the body never processes and a smaller one
+    /// would read and write past the unrolled length. Referencing this const
+    /// in those kernels forces the assertion to be evaluated for each
+    /// concrete backend at monomorphization, the same mechanism as
+    /// [`LANE_BOUND_CHECK`](Self::LANE_BOUND_CHECK), turning a would-be
+    /// silent wrong result or out-of-bounds access into a compile error.
+    const UNROLL_BOUND_CHECK: () = assert!(
+        Self::UNROLL_FACTOR == 4,
+        "BackendKernel::UNROLL_FACTOR must be 4; the reduction and dispatch kernels hardcode a four-accumulator unroll"
+    );
+
     /// Whether this scalar/backend pair requires the x86 F16C feature in
     /// addition to the architecture marker's ordinary target features.
     ///

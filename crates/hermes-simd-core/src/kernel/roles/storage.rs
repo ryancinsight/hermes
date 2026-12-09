@@ -24,6 +24,14 @@ pub trait SimdStorage<T: Scalar>: crate::private::Sealed {
         "SimdStorage::LANE_COUNT exceeds MAX_SIMD_LANES"
     );
 
+    /// Compile-time proof that the backend's unroll factor is the four-way
+    /// unroll the view kernels are written against (twin of
+    /// `BackendKernel::UNROLL_BOUND_CHECK`).
+    const UNROLL_BOUND_CHECK: () = assert!(
+        Self::UNROLL_FACTOR == 4,
+        "SimdStorage::UNROLL_FACTOR must be 4; the view kernels hardcode a four-accumulator unroll"
+    );
+
     /// Register unrolling factor selected by the backend.
     const UNROLL_FACTOR: usize;
 

@@ -35,6 +35,9 @@ where
     T: Scalar,
     A: SimdArch + SimdArith<T> + SimdLoadStore<T> + SimdMask<T>,
 {
+    // The body below seeds and steps exactly four accumulators while
+    // striding by `LANE_COUNT * UNROLL_FACTOR`; pin the factor it assumes.
+    const { A::UNROLL_BOUND_CHECK };
     let len = data.len();
     if len == 0 {
         return;

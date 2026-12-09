@@ -52,6 +52,9 @@ where
     where
         ORef: 'a,
     {
+        // The body below seeds and steps exactly four accumulators while
+        // striding by `LANE_COUNT * UNROLL_FACTOR`; pin the factor it assumes.
+        const { Arch::UNROLL_BOUND_CHECK };
         super::check_lengths_equal(self.len(), other.len())?;
 
         let len = self.len();
