@@ -30,6 +30,13 @@
   Real and complex dot kernels share a single-register reduction that
   uses the backend lane bound and initializes only the stored lanes.
 
+### Fixed
+
+- NUMA locality caches only verified native observations; absent pages, invalid
+  working-set reports, and overflowing ranges are rejected. Unsupported targets
+  retain their permissive dispatch policy without caching it. System page sizes
+  replace the fixed 4 KiB assumption, and NUMA vector drops invalidate once.
+
 ## Chrono advisory — Unreleased
 
 - [patch] Use Horae for the benchmark's UTC timestamp and reuse its display

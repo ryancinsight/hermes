@@ -2117,6 +2117,13 @@ fn test_numa_locality_caching_correctness_and_invalidation() {
     let gen_after_drop = get_alloc_generation();
     assert!(gen_after_drop > gen_start);
 
+    // The NUMA vector delegates its deallocation to the NUMA allocator;
+    // the wrapper must not advance the process-global generation again.
+    let numa_vec: AlignedVec<u8, Unaligned> = AlignedVec::with_capacity_numa(10, 0);
+    let gen_before_numa_drop = get_alloc_generation();
+    drop(numa_vec);
+    assert_eq!(get_alloc_generation(), gen_before_numa_drop.wrapping_add(1));
+
     // 5. Manual bump and check invalidation
     bump_alloc_generation();
     let gen_after_bump = get_alloc_generation();

@@ -2,6 +2,17 @@
 
 [Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
 
+<a id="hermes-numa-residency-provider"></a>
+## HERMES-NUMA-RESIDENCY-PROVIDER — Delegate native page observations to Themis [patch] — blocked
+
+- Outcome: retain the Hermes allocation-epoch cache and dispatch policy; remove duplicate native residency FFI after a compatible Themis package exports the typed uncached query.
+- Evidence: [Hermes #343](https://github.com/ryancinsight/hermes/pull/343) fixes negative cache containment; [#349](https://github.com/ryancinsight/hermes/pull/349) hardens unknown and invalid residency observations; [Themis #165](https://github.com/ryancinsight/themis/pull/165) supplies the proposed provider.
+- Acceptance: default/minimal and Linux libnuma builds, Windows native tests, a fresh packaged consumer, a single Themis source identity, no heap allocation in cached or native query paths, and paired allocator/cache benchmarks. Preserve unsupported-platform compatibility without caching permissive policy.
+- priority: tightening; milestone: M-fused-scaled-spmv; needs: qualified published Themis residency API.
+- scope: `crates/hermes-simd-core/src/numa/locality.rs`, workspace dependency floor and lock, NUMA documentation.
+- basis: d6854ec6303b1c8c88ff07ef236b1b23355ac0fb.
+
+
 
 <a id="hermes-stable-qualification"></a>
 ## HERMES-STABLE-QUALIFICATION — Qualify Hermes through v1.0.0 [patch] — todo

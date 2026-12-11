@@ -70,6 +70,12 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Install Linux NUMA development library
+        run: sudo apt-get update && sudo apt-get install -y libnuma-dev
+      - name: Linux NUMA residency and minimal native build
+        run: |
+          cargo test --locked -p hermes-simd-core --features libnuma --lib numa::locality::
+          cargo check --locked -p hermes-simd-core --no-default-features --features libnuma
       - name: Clippy for minimal intrinsics
         run: cargo clippy --locked -p hermes-simd-intrinsics --no-default-features --all-targets -- -D warnings
       - name: Bare-metal facade without default features
