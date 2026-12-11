@@ -14,6 +14,14 @@
 //! probe and software fallback, preserving safe execution on AVX2 hosts without
 //! F16C.
 //!
+//! Reductions: `sum_reduce` is the halving tree — pair lane `i` with lane
+//! `i + 8`, then `i + 4`, then `i + 2`, then `i + 1`, every add a single
+//! binary16 rounding — and `masked_sum_reduce` is the same tree over the
+//! mask-zeroed vector. AVX2 has no binary16 arithmetic unit, so the tree is
+//! evaluated with Eunomia scalar adds; the partition is nevertheless this
+//! kernel's contract (it is *not* the sequential fold), matching the native
+//! F16 kernels' partition shape.
+//!
 //! Everything outside the arithmetic core (loads, masks, gather, compress) is
 //! conversion-free and remains the plain 16-lane array form.
 
@@ -174,6 +182,19 @@ mod f16c {
     }
 }
 
+/// The documented `sum_reduce` partition evaluated with scalar adds:
+/// the halving tree over 16 lanes (pair lane `i` with `i + 8`, then
+/// `i + 4`, then `i + 2`, then `i + 1`; every add is one binary16
+/// rounding). See the module doc's reduction note.
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[inline(always)]
+fn sum_tree(v: &[F16; 16]) -> F16 {
+    let t: [F16; 8] = core::array::from_fn(|i| v[i] + v[i + 8]);
+    let u: [F16; 4] = core::array::from_fn(|i| t[i] + t[i + 4]);
+    let w: [F16; 2] = core::array::from_fn(|i| u[i] + u[i + 2]);
+    w[0] + w[1]
+}
+
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 impl BackendKernel<F16> for Avx2 {
     type Vector = [F16; 16];
@@ -245,7 +266,7 @@ impl BackendKernel<F16> for Avx2 {
 
     #[inline(always)]
     unsafe fn sum_reduce(v: Self::Vector) -> F16 {
-        v.iter().copied().fold(F16::ZERO, |acc, x| acc + x)
+        sum_tree(&v)
     }
 
     #[inline(always)]
@@ -304,13 +325,8 @@ impl BackendKernel<F16> for Avx2 {
 
     #[inline(always)]
     unsafe fn masked_sum_reduce(v: Self::Vector, mask: Self::Mask) -> F16 {
-        let mut s = F16::ZERO;
-        for i in 0..16 {
-            if mask[i] {
-                s += v[i];
-            }
-        }
-        s
+        let kept: [F16; 16] = core::array::from_fn(|i| if mask[i] { v[i] } else { F16::ZERO });
+        sum_tree(&kept)
     }
 
     #[inline(always)]
@@ -481,5 +497,66 @@ mod tests {
         // SAFETY: f16c/fma confirmed above.
         let out = unsafe { <Avx2 as BackendKernel<F16>>::add(a, b) };
         assert!(out.iter().all(|x| x.is_nan()), "NaN must propagate");
+    }
+
+    fn sequential_fold(v: &[F16; 16]) -> F16 {
+        v.iter().copied().fold(F16::ZERO, |acc, x| acc + x)
+    }
+
+    /// `sum_reduce` follows the documented halving tree, not the
+    /// sequential fold it replaced. The fixture discriminates: the
+    /// tree cancels the ±4096 pair (lanes 0 and 8, paired at the first
+    /// level) before the ones are summed (result 14), while a
+    /// sequential fold absorbs seven ones into 4096 and the
+    /// cancellation then discards them (result 7). This test executes
+    /// on every host — the tree is the kernel's evaluation, with or
+    /// without F16C.
+    #[test]
+    fn sum_reduce_follows_the_documented_tree_partition() {
+        let mut v = [F16::from_f32(1.0); 16];
+        v[0] = F16::from_f32(4096.0);
+        v[8] = F16::from_f32(-4096.0);
+
+        assert_eq!(
+            sequential_fold(&v).to_bits(),
+            F16::from_f32(7.0).to_bits(),
+            "fixture must discriminate tree from sequential fold"
+        );
+        // SAFETY: array operand is a plain value.
+        let got = unsafe { <Avx2 as BackendKernel<F16>>::sum_reduce(v) };
+        assert_eq!(got.to_bits(), tree_expected(&v).to_bits());
+        assert_eq!(got.to_bits(), F16::from_f32(14.0).to_bits());
+
+        // A rounding-sensitive fixture: mixed magnitudes where the
+        // association changes which intermediate roundings occur.
+        let (w, _) = operands();
+        // SAFETY: array operand is a plain value.
+        let got = unsafe { <Avx2 as BackendKernel<F16>>::sum_reduce(w) };
+        assert_eq!(got.to_bits(), tree_expected(&w).to_bits());
+    }
+
+    /// `masked_sum_reduce` is the same tree over the mask-zeroed vector.
+    #[test]
+    fn masked_sum_reduce_follows_the_documented_tree_partition() {
+        let mut v = [F16::from_f32(1.0); 16];
+        v[0] = F16::from_f32(4096.0);
+        v[8] = F16::from_f32(-4096.0);
+        let mut mask = [true; 16];
+        mask[8] = false;
+
+        let kept: [F16; 16] = core::array::from_fn(|i| if mask[i] { v[i] } else { F16::ZERO });
+        // SAFETY: array operands are plain values.
+        let got = unsafe { <Avx2 as BackendKernel<F16>>::masked_sum_reduce(v, mask) };
+        assert_eq!(got.to_bits(), tree_expected(&kept).to_bits());
+    }
+
+    /// The partition in staged form, written directly from the module
+    /// doc: `w_i = u_i + u_{i+2}` over `u_i = t_i + t_{i+4}` over
+    /// `t_i = v_i + v_{i+8}`, summed as `w_0 + w_1`.
+    fn tree_expected(v: &[F16; 16]) -> F16 {
+        let t: [F16; 8] = core::array::from_fn(|i| v[i] + v[i + 8]);
+        let u: [F16; 4] = core::array::from_fn(|i| t[i] + t[i + 4]);
+        let w: [F16; 2] = core::array::from_fn(|i| u[i] + u[i + 2]);
+        w[0] + w[1]
     }
 }
