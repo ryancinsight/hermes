@@ -9,17 +9,27 @@
 - Outcome: qualify the delivered [ADR 026 surface](docs/adr/026-release-scope.md) and its installed consumers. The [release checklist](checklist.md#stable-release-checklist) records execution evidence for each version.
 - Baseline: four runtime libraries are published at `0.10.0` from [#307](https://github.com/ryancinsight/hermes/pull/307), and `hermes-simd-macros` is published at `0.9.0`. Main still declares those versions. [#321](https://github.com/ryancinsight/hermes/pull/321) landed the CSR integer overflow contract and site-isolating witnesses. [#324](https://github.com/ryancinsight/hermes/pull/324) landed the complex dispatch/FMA work. Both are inputs to qualification. [CI at the reviewed source](https://github.com/ryancinsight/hermes/actions/runs/46820743144) passed. Sprint checks below require evidence for their own candidates.
 
+### 0.11.0 runtime release [minor]
+
+[Hermes #364](https://github.com/ryancinsight/hermes/issues/364) and
+[Coeus #747](https://github.com/ryancinsight/Coeus/issues/747) require the
+scaled L2 provider. Release core, intrinsics, types and facade in that order.
+The 0.10.0 comparison also includes the unsigned CSR entry point and new
+result-use diagnostics. Keep the macro version at 0.9.0. Carry outstanding
+0.10.x qualification rows into 0.11.x in the same order. Those rows are
+evidence milestones, independent of release tags.
+
 ### Crate ownership and release order
 
 | Crate | Current version | Subsystem to qualify for v1.0.0 |
 | --- | --- | --- |
-| `hermes-simd-core` | 0.10.0 | Kernel traits and views, layout and tails, CSR and other sparse formats, integer behavior, COW/allocator and affinity contracts |
-| `hermes-simd-intrinsics` | 0.10.0 | Backend probes and fallback, unpacking, x86 and AArch64 dispatch, raw intrinsic preconditions |
-| `hermes-simd-types` | 0.10.0 | `PreferredArch`, register/mask aliases, lane counts and Eunomia scalar/re-export identity |
-| `hermes-simd` | 0.10.0 | Public dispatch, `SimdOps`, exact-lane entry, scaled CSR, feature forwarding and consumer compatibility |
+| `hermes-simd-core` | 0.11.0 | Kernel traits and views, layout and tails, CSR and other sparse formats, integer behavior, COW/allocator and affinity contracts |
+| `hermes-simd-intrinsics` | 0.11.0 | Backend probes and fallback, unpacking, x86 and AArch64 dispatch, raw intrinsic preconditions |
+| `hermes-simd-types` | 0.11.0 | `PreferredArch`, register/mask aliases, lane counts and Eunomia scalar/re-export identity |
+| `hermes-simd` | 0.11.0 | Public dispatch, `SimdOps`, exact-lane entry, scaled CSR, feature forwarding and consumer compatibility |
 | `hermes-simd-macros` | 0.9.0 | `runtime_dispatch` and `SparseData` expansion, diagnostics and use from a fresh external crate |
-| `hermes-simd-examples` | 0.10.0 workspace | Private member. Exercise `scaled_spmv` and the other examples against the candidate facade. |
-| `hermes-simd-benches` | 0.10.0 workspace | Private member. Maintain regression controls, allocation counts and UTC/report ordering fixtures. |
+| `hermes-simd-examples` | 0.11.0 workspace | Private member. Exercise `scaled_spmv` and the other examples against the candidate facade. |
+| `hermes-simd-benches` | 0.11.0 workspace | Private member. Maintain regression controls, allocation counts and UTC/report ordering fixtures. |
 
 Core and macros are independent normal-dependency roots. Publish in dependency
 order: macros and core, intrinsics, types, facade. The private members inherit

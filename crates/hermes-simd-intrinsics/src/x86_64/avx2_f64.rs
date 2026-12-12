@@ -71,6 +71,62 @@ unsafe fn unpack_lo_hi_pd(a: Avx2F64Vec, b: Avx2F64Vec) -> (Avx2F64Vec, Avx2F64V
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 impl BackendKernel<f64> for Avx2 {
+    // SAFETY: target features are inherited; exact chunks bound every load.
+    #[target_feature(enable = "avx2")]
+    #[inline]
+    unsafe fn wide_l2_sum(data: &[f64], factor: f64) -> f64 {
+        use core::arch::x86_64 as x;
+        let scale = x::_mm256_set1_pd(factor);
+        let mut acc = [x::_mm256_setzero_pd(); 4];
+        let mut chunks = data.chunks_exact(16);
+        for chunk in &mut chunks {
+            for (j, a) in acc.iter_mut().enumerate() {
+                let ptr = chunk.as_ptr().add(j * 4);
+                let value = x::_mm256_loadu_pd(ptr);
+                let value = x::_mm256_mul_pd(value, scale);
+                *a = x::_mm256_add_pd(*a, x::_mm256_mul_pd(value, value));
+            }
+        }
+        let total = x::_mm256_add_pd(
+            x::_mm256_add_pd(acc[0], acc[1]),
+            x::_mm256_add_pd(acc[2], acc[3]),
+        );
+        let mut lanes = [0.0; 4];
+        x::_mm256_storeu_pd(lanes.as_mut_ptr(), total);
+        let mut sum = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3]);
+        for &x in chunks.remainder() {
+            let value = x * factor;
+            sum += value * value;
+        }
+        sum
+    }
+
+    // SAFETY: inherited ISA and output contracts; exact chunks bound loads/stores.
+    #[target_feature(enable = "avx2")]
+    #[inline]
+    unsafe fn wide_l2_write(
+        data: &[f64],
+        out: &mut [core::mem::MaybeUninit<f64>],
+        factor: f64,
+        inv_root: f64,
+    ) {
+        use core::arch::x86_64 as x;
+        let scale = x::_mm256_set1_pd(factor);
+        let inv = x::_mm256_set1_pd(inv_root);
+        let mut chunks = data.chunks_exact(4);
+        let mut targets = out[..data.len()].chunks_exact_mut(4);
+        for (chunk, target) in (&mut chunks).zip(&mut targets) {
+            let ptr = chunk.as_ptr();
+            let value = x::_mm256_loadu_pd(ptr);
+            let value = x::_mm256_mul_pd(x::_mm256_mul_pd(value, scale), inv);
+            let ptr = target.as_mut_ptr().cast::<f64>();
+            x::_mm256_storeu_pd(ptr, value);
+        }
+        for (&x, dst) in chunks.remainder().iter().zip(targets.into_remainder()) {
+            dst.write(x * factor * inv_root);
+        }
+    }
+
     type Vector = Avx2F64Vec;
     type Mask = Avx2F64Mask;
     type IndexVector = Avx2F64Idx;

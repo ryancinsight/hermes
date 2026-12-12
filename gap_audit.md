@@ -1,5 +1,16 @@
 # Gap Audit - hermes-simd
 
+## L2 range qualification [minor]
+
+[PR #367](https://github.com/ryancinsight/hermes/pull/367) targets the four
+0.11.0 runtime crates. The unsigned CSR API and new unused-result warnings
+also distinguish this cohort from 0.10.0. A release comparison must check
+all three public INT4 imports following the move to the intrinsics crate.
+The exact fallback addresses range classification. Ordinary binary64
+results can differ from exact rounding by low bits. The boundary pass
+costs an extra read and integer accumulation. Track native measurements
+separately from emulation and verify installed crates before downstream use.
+
 ## Incremental release baseline
 
 Reviewed [hermes-simd 0.10.0](crates/hermes-simd/Cargo.toml) at [3e382ba2524a](https://github.com/ryancinsight/hermes/tree/3e382ba2524a0060f361de3fdb84b0eb46eb826c). The exact version appears in the [registry](https://crates.io/crates/hermes-simd/0.10.0).
