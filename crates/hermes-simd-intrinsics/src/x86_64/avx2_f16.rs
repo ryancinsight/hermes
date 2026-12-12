@@ -96,6 +96,111 @@ mod f16c {
     // the intrinsic's immediate range is the 3-bit field only.
     const ROUND_NEAREST: i32 = _MM_FROUND_TO_NEAREST_INT;
 
+    /// Widen four binary16 lanes directly into four binary64 lanes.
+    ///
+    /// # Safety
+    /// The caller proves AVX and F16C availability; each load is in bounds.
+    #[target_feature(enable = "avx,f16c")]
+    #[inline]
+    pub(super) unsafe fn wide_l2_sum(data: &[F16], factor: f64) -> f64 {
+        #[cfg(target_arch = "x86")]
+        use core::arch::x86 as x;
+        #[cfg(target_arch = "x86_64")]
+        use core::arch::x86_64 as x;
+        debug_assert_eq!(factor.to_bits(), 1.0_f64.to_bits());
+        let mut acc = [x::_mm256_setzero_pd(); 4];
+        let mut chunks = data.chunks_exact(16);
+        for chunk in &mut chunks {
+            let block: &[F16; 16] = chunk.try_into().expect("exact chunk");
+            // Reuse the existing register-only conversion helper.
+            let (lo, hi) = to_f32_halves(block);
+            let widened = [
+                x::_mm256_cvtps_pd(x::_mm256_castps256_ps128(lo)),
+                x::_mm256_cvtps_pd(x::_mm256_extractf128_ps(lo, 1)),
+                x::_mm256_cvtps_pd(x::_mm256_castps256_ps128(hi)),
+                x::_mm256_cvtps_pd(x::_mm256_extractf128_ps(hi, 1)),
+            ];
+            for (a, value) in acc.iter_mut().zip(widened) {
+                *a = x::_mm256_add_pd(*a, x::_mm256_mul_pd(value, value));
+            }
+        }
+        let total = x::_mm256_add_pd(
+            x::_mm256_add_pd(acc[0], acc[1]),
+            x::_mm256_add_pd(acc[2], acc[3]),
+        );
+        let mut lanes = [0.0; 4];
+        x::_mm256_storeu_pd(lanes.as_mut_ptr(), total);
+        let mut sum = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3]);
+        for &x in chunks.remainder() {
+            let value = f64::from(x.to_f32());
+            sum += value * value;
+        }
+        sum
+    }
+
+    /// Write binary64 products directly to binary16 with midpoint repair.
+    ///
+    /// # Safety
+    /// AVX and F16C must be available; output covers the entire input.
+    #[target_feature(enable = "avx,f16c")]
+    #[inline]
+    pub(super) unsafe fn wide_l2_write(
+        data: &[F16],
+        out: &mut [core::mem::MaybeUninit<F16>],
+        inv_root: f64,
+    ) {
+        #[cfg(target_arch = "x86")]
+        use core::arch::x86 as x;
+        #[cfg(target_arch = "x86_64")]
+        use core::arch::x86_64 as x;
+        let inv = x::_mm256_set1_pd(inv_root);
+        let abs = x::_mm_set1_epi32(0x7fff_ffff);
+        let mantissa = x::_mm_set1_epi32(0x1fff);
+        let half_way = x::_mm_set1_epi32(0x1000);
+        let normal_min = x::_mm_set1_epi32(0x3880_0000);
+        let zero = x::_mm_setzero_si128();
+        let mut chunks = data.chunks_exact(4);
+        let mut targets = out[..data.len()].chunks_exact_mut(4);
+        for (chunk, target) in (&mut chunks).zip(&mut targets) {
+            // SAFETY: both slices contain four binary16 lanes (eight bytes).
+            // The low-lane intrinsics accept unaligned addresses.
+            #[expect(
+                clippy::cast_ptr_alignment,
+                reason = "low-lane loads and stores are unaligned"
+            )]
+            let input = x::_mm_loadl_epi64(chunk.as_ptr().cast::<x::__m128i>());
+            let wide = x::_mm256_cvtps_pd(x::_mm_cvtph_ps(input));
+            let product = x::_mm256_mul_pd(wide, inv);
+            let single = x::_mm256_cvtpd_ps(product);
+            let bits = x::_mm_and_si128(x::_mm_castps_si128(single), abs);
+            let ties = x::_mm_cmpeq_epi32(x::_mm_and_si128(bits, mantissa), half_way);
+            let small = x::_mm_andnot_si128(
+                x::_mm_cmpeq_epi32(bits, zero),
+                x::_mm_cmplt_epi32(bits, normal_min),
+            );
+            // A binary64 -> binary32 -> binary16 double rounding can only
+            // disagree at a binary16 midpoint. Normal midpoints have these
+            // low 13 bits; conservatively repair all nonzero subnormals.
+            if x::_mm_movemask_ps(x::_mm_castsi128_ps(x::_mm_or_si128(ties, small))) != 0 {
+                let mut values = [0.0; 4];
+                x::_mm256_storeu_pd(values.as_mut_ptr(), product);
+                for (dst, value) in target.iter_mut().zip(values) {
+                    dst.write(F16::from_f64(value));
+                }
+            } else {
+                let packed = x::_mm_cvtps_ph::<ROUND_NEAREST>(single);
+                #[expect(
+                    clippy::cast_ptr_alignment,
+                    reason = "low-lane store accepts an unaligned F16 buffer"
+                )]
+                x::_mm_storel_epi64(target.as_mut_ptr().cast::<x::__m128i>(), packed);
+            }
+        }
+        for (&value, dst) in chunks.remainder().iter().zip(targets.into_remainder()) {
+            dst.write(F16::from_f64(f64::from(value.to_f32()) * inv_root));
+        }
+    }
+
     /// # Safety
     /// Caller must ensure `avx` and `f16c` are supported, either through the
     /// complete dispatch target frame or the direct-operation probe.
@@ -176,6 +281,38 @@ mod f16c {
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 impl BackendKernel<F16> for Avx2 {
+    #[inline]
+    unsafe fn wide_l2_write(
+        data: &[F16],
+        out: &mut [core::mem::MaybeUninit<F16>],
+        factor: f64,
+        inv_root: f64,
+    ) {
+        debug_assert_eq!(factor.to_bits(), 1.0_f64.to_bits());
+        if f16c_fma_available() {
+            // SAFETY: the existing probe proves the conversion features.
+            unsafe { f16c::wide_l2_write(data, out, inv_root) };
+        } else {
+            for (dst, &x) in out.iter_mut().zip(data) {
+                dst.write(F16::from_f64(f64::from(x.to_f32()) * inv_root));
+            }
+        }
+    }
+
+    #[inline]
+    unsafe fn wide_l2_sum(data: &[F16], factor: f64) -> f64 {
+        if f16c_fma_available() {
+            // SAFETY: the existing runtime probe establishes AVX/F16C support.
+            return unsafe { f16c::wide_l2_sum(data, factor) };
+        }
+        let mut sum = 0.0;
+        for &x in data {
+            let value = f64::from(x.to_f32()) * factor;
+            sum += value * value;
+        }
+        sum
+    }
+
     type Vector = [F16; 16];
     type Mask = [bool; 16];
     type IndexVector = [i32; 16];

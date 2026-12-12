@@ -34,6 +34,7 @@
 //! arithmetic operators, eliminating all boundary-condition UB from vector load/store.
 
 pub mod elementwise;
+pub(crate) mod l2;
 pub mod reduction;
 pub mod scan;
 pub mod unary;
