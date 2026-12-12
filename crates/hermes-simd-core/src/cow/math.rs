@@ -159,7 +159,7 @@ where
     #[inline]
     #[must_use]
     pub fn norm(&self) -> T {
-        self.l2().norm()
+        self.l2().norm(self.as_ref())
     }
 }
 

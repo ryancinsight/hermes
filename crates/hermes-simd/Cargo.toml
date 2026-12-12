@@ -23,6 +23,7 @@ themis = { workspace = true }
 tracing-core = { workspace = true, features = ["std"], optional = true }
 
 [dev-dependencies]
+tracing = { version = "0.1", default-features = false, features = ["std"] }
 rkyv.workspace = true
 proptest = "1.4"
 criterion.workspace = true

@@ -1,4 +1,6 @@
 //! Shared scaled, widened Euclidean reduction.
+mod boundary;
+
 use crate::kernel::SimdReduce;
 use crate::scalar::{FloatElement, Scalar};
 
@@ -82,8 +84,55 @@ impl L2 {
         T::from_f64(value)
     }
 
-    pub(crate) fn norm<T: FloatElement>(&self) -> T {
+    pub(crate) fn norm<T: FloatElement>(&self, data: &[T]) -> T {
         let root = <f64 as Scalar>::sqrt(self.sum);
+        // Only the top binade and its immediate overflow neighbors
+        // require an exact range decision. Inspect the scaled root before
+        // rescaling could destroy this distinction. Nonfinite inputs have
+        // a nonfinite root and keep their existing propagation semantics.
+        if T::BYTE_WIDTH == 8 {
+            if self.exponent > 0 && root.is_finite() {
+                let relative = <f64 as FloatElement>::scale_binary(root, self.exponent - 1024);
+                if (0.5..=2.0).contains(&relative) {
+                    return boundary::norm(data);
+                }
+            }
+        } else if T::BYTE_WIDTH >= 2 && root >= 32768.0 && root.is_finite() {
+            // In the top binade of a p-bit destination, grid points
+            // are separated by 2^(53-p) binary64 units. Mask off the
+            // extra bits and set the half bit to get the nearest tie.
+            // The final tie separates MAX from overflow.
+            let (limit, precision) = if T::BYTE_WIDTH == 4 {
+                (f64::from_bits((1023 + 128) << 52), 24)
+            } else if T::from_f64(65536.0).is_finite() {
+                (f64::from_bits((1023 + 128) << 52), 8)
+            } else {
+                (65536.0, 11)
+            };
+            let step = 1u64 << (53 - precision);
+            let midpoint = if root < limit {
+                f64::from_bits((root.to_bits() & !(step - 1)) | (step >> 1))
+            } else {
+                f64::from_bits(limit.to_bits() - (step >> 1))
+            };
+            // Smaller formats square exactly in binary64. Bound roundoff
+            // against the full positive sum S. While 32nu < 1/2 (u=2^-53),
+            // each partial is below 2S. The block tree costs <= 2nu S.
+            // In each compensated update, rounding part-c, sum+y, next-sum
+            // and the residual costs <= 2u S apiece. In particular the
+            // correction is <= 4u S (sum rounding plus two subtractions).
+            // Charging the prior correction again costs <= 8u S/update
+            // including the two additions. Thus 10nu bounds relative sum
+            // error. The square root cannot amplify it. 32nu covers root
+            // rounding and the change from relative to midpoint units.
+            // When this bound reaches 1/2, keep the whole boundary window.
+            let error = 16.0 * f64::EPSILON * <f64 as FloatElement>::from_count(data.len());
+            if (0.5 * limit..=2.0 * limit).contains(&root)
+                && (error >= 0.5 || (root - midpoint).abs() <= limit * error)
+            {
+                return boundary::norm(data);
+            }
+        }
         let value = if self.exponent == 0 {
             root
         } else {

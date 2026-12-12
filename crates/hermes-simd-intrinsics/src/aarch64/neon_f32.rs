@@ -72,7 +72,8 @@ impl BackendKernel<f32> for Neon {
             for (j, a) in acc.iter_mut().enumerate() {
                 let ptr = chunk.as_ptr().add(j * 2);
                 let value = x::vcvt_f64_f32(x::vld1_f32(ptr));
-                *a = x::vaddq_f64(*a, x::vmulq_f64(value, value));
+                // Binary32 squares are exact in binary64, so fusion preserves every rounded sum.
+                *a = x::vfmaq_f64(*a, value, value);
             }
         }
         let total = x::vaddq_f64(x::vaddq_f64(acc[0], acc[1]), x::vaddq_f64(acc[2], acc[3]));

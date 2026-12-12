@@ -418,3 +418,6 @@ fn stable_l2_f16_output_midpoints() {
         }
     }
 }
+
+#[path = "math_tests/overflow.rs"]
+mod stable_l2_overflow;
