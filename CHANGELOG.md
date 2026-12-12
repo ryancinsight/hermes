@@ -1,15 +1,26 @@
 # Changelog
 
-## 0.10.0 — Unreleased
+## 0.11.0 — 2026-12-12
 
-### Breaking
+### Fixed
 
-- [major] The four library crates now use published Eunomia 0.12.1 for
-  scalar types, kernel bounds, and re-exports. Consumers must advance
-  Hermes and Eunomia together to share the same Rust type identity.
-  The procedural macro crate remains on 0.9.0.
-- Align the internal hermes-simd-core, hermes-simd-intrinsics, and
-  hermes-simd-types requirements at 0.10.0. See [ADR 027](docs/adr/027-eunomia-012-provider.md).
+- [patch] [#364](https://github.com/ryancinsight/hermes/issues/364) ·
+  `SimdCow` computes Euclidean length independently of the rounded square.
+  Zero vectors normalize to zeros. Finite directions survive overflow of
+  the stored length. Exact integer sums resolve ambiguous range boundaries.
+  Directly owned buffers check architecture support before L2 dispatch.
+
+### Migration from 0.10
+
+- [minor] Set the four runtime requirements to `0.11` together. The macro
+  crate stays at `0.9.0`. Consume the results of `norm_sq` and
+  `get_alloc_generation` to avoid new unused-result warnings.
+- Signed INT4 decoding now lives in the intrinsics crate. The facade
+  re-exports `unpack_int4` at the original paths. Existing callers can keep
+  their imports. Reserve two output elements per input byte.
+- The scaled reduction can change low bits and extreme values. Test the
+  returned length directly. A representable length can have an
+  unrepresentable square.
 
 ### Added
 
@@ -29,6 +40,17 @@
   iteration while preserving the order of floating-point additions.
   Real and complex dot kernels share a single-register reduction that
   uses the backend lane bound and initializes only the stored lanes.
+
+## 0.10.0 — 2026-11-19
+
+### Breaking
+
+- [major] The four library crates now use published Eunomia 0.12.1 for
+  scalar types, kernel bounds, and re-exports. Consumers must advance
+  Hermes and Eunomia together to share the same Rust type identity.
+  The procedural macro crate remains on 0.9.0.
+- Align the internal hermes-simd-core, hermes-simd-intrinsics, and
+  hermes-simd-types requirements at 0.10.0. See [ADR 027](docs/adr/027-eunomia-012-provider.md).
 
 ## Chrono advisory — Unreleased
 

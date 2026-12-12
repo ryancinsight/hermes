@@ -75,29 +75,43 @@ impl L2 {
         sum
     }
 
-    pub(crate) fn norm_sq<T: FloatElement>(&self) -> T {
-        let value = if self.exponent == 0 {
-            self.sum
+    /// The norm and its square each round from the original reduction.
+    /// Keep the scale separate until the range decision has been made.
+    #[inline]
+    pub(crate) fn finish<T: FloatElement, const SQUARED: bool>(&self, data: &[T]) -> T {
+        let (estimate, exponent) = if SQUARED {
+            (self.sum, 2 * self.exponent)
         } else {
-            <f64 as FloatElement>::scale_binary(self.sum, 2 * self.exponent)
+            (<f64 as Scalar>::sqrt(self.sum), self.exponent)
         };
-        T::from_f64(value)
-    }
-
-    pub(crate) fn norm<T: FloatElement>(&self, data: &[T]) -> T {
-        let root = <f64 as Scalar>::sqrt(self.sum);
-        // Only the top binade and its immediate overflow neighbors
-        // require an exact range decision. Inspect the scaled root before
+        // Squaring can put a nonzero sum exactly halfway between zero and
+        // the least subnormal. A much smaller lane can break this tie.
+        // Resolve the subnormal interval before the final scale or cast.
+        if SQUARED && estimate > 0.0 && estimate.is_finite() {
+            let tiny = if T::BYTE_WIDTH == 8 {
+                exponent < 0
+                    && <f64 as FloatElement>::scale_binary(estimate, exponent + 1022) <= 1.0
+            } else if T::BYTE_WIDTH == 2 && !T::from_f64(65536.0).is_finite() {
+                estimate <= f64::from_bits((1023 - 14) << 52)
+            } else {
+                estimate <= f64::from_bits((1023 - 126) << 52)
+            };
+            if tiny {
+                return boundary::finish::<T, SQUARED>(data);
+            }
+        }
+        // The top binade and its immediate overflow neighbors
+        // require an exact range decision. Inspect the scaled estimate before
         // rescaling could destroy this distinction. Nonfinite inputs have
-        // a nonfinite root and keep their existing propagation semantics.
+        // a nonfinite estimate and keep their existing propagation semantics.
         if T::BYTE_WIDTH == 8 {
-            if self.exponent > 0 && root.is_finite() {
-                let relative = <f64 as FloatElement>::scale_binary(root, self.exponent - 1024);
+            if exponent > 0 && estimate.is_finite() {
+                let relative = <f64 as FloatElement>::scale_binary(estimate, exponent - 1024);
                 if (0.5..=2.0).contains(&relative) {
-                    return boundary::norm(data);
+                    return boundary::finish::<T, SQUARED>(data);
                 }
             }
-        } else if T::BYTE_WIDTH >= 2 && root >= 32768.0 && root.is_finite() {
+        } else if T::BYTE_WIDTH >= 2 && estimate >= 32768.0 && estimate.is_finite() {
             // In the top binade of a p-bit destination, grid points
             // are separated by 2^(53-p) binary64 units. Mask off the
             // extra bits and set the half bit to get the nearest tie.
@@ -110,8 +124,8 @@ impl L2 {
                 (65536.0, 11)
             };
             let step = 1u64 << (53 - precision);
-            let midpoint = if root < limit {
-                f64::from_bits((root.to_bits() & !(step - 1)) | (step >> 1))
+            let midpoint = if estimate < limit {
+                f64::from_bits((estimate.to_bits() & !(step - 1)) | (step >> 1))
             } else {
                 f64::from_bits(limit.to_bits() - (step >> 1))
             };
@@ -127,16 +141,16 @@ impl L2 {
             // rounding and the change from relative to midpoint units.
             // When this bound reaches 1/2, keep the whole boundary window.
             let error = 16.0 * f64::EPSILON * <f64 as FloatElement>::from_count(data.len());
-            if (0.5 * limit..=2.0 * limit).contains(&root)
-                && (error >= 0.5 || (root - midpoint).abs() <= limit * error)
+            if (0.5 * limit..=2.0 * limit).contains(&estimate)
+                && (error >= 0.5 || (estimate - midpoint).abs() <= limit * error)
             {
-                return boundary::norm(data);
+                return boundary::finish::<T, SQUARED>(data);
             }
         }
-        let value = if self.exponent == 0 {
-            root
+        let value = if exponent == 0 {
+            estimate
         } else {
-            <f64 as FloatElement>::scale_binary(root, self.exponent)
+            <f64 as FloatElement>::scale_binary(estimate, exponent)
         };
         T::from_f64(value)
     }
@@ -146,13 +160,18 @@ impl L2 {
     }
 
     pub(crate) fn normalization_factors(&self) -> (f64, f64) {
+        let inverse = 1.0 / <f64 as Scalar>::sqrt(self.sum);
+        if self.exponent == 0 {
+            return (1.0, inverse);
+        }
+        // A positive exponent shrinks the input. Transfer one significand
+        // width to the second factor so a lane that can round up to the
+        // least subnormal is still normal at the first product. The scaled
+        // maximum is below four, so the extra 53 bits cannot overflow.
+        let shift = if self.exponent > 0 { 53 } else { 0 };
         (
-            if self.exponent == 0 {
-                1.0
-            } else {
-                <f64 as FloatElement>::scale_binary(1.0, -self.exponent)
-            },
-            1.0 / <f64 as Scalar>::sqrt(self.sum),
+            <f64 as FloatElement>::scale_binary(1.0, shift - self.exponent),
+            <f64 as FloatElement>::scale_binary(inverse, -shift),
         )
     }
 }

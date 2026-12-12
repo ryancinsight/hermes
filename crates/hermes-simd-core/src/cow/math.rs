@@ -14,11 +14,9 @@
 //!
 //! # Safety
 //!
-//! Two obligations recur here. Kernel calls are `#[target_feature]`-gated, and
-//! that precondition holds by construction: a `SimdCow` exists only for an
-//! architecture the host can execute, since its borrowed form comes from
-//! [`SimdView::new`](crate::view::SimdView::new) and its owned constructors
-//! assert the same condition. The second is local — these routines build their
+//! Borrowed views prove that the target can execute. The public owned
+//! variant can wrap a buffer directly, so L2 checks its target at dispatch.
+//! The second obligation is local — these routines build their
 //! output buffer with `with_capacity` and write it through a raw pointer,
 //! raising the length only once every element is initialized. That avoids both
 //! a zero-fill of a buffer about to be overwritten and any `&mut [T]` spanning
@@ -143,7 +141,11 @@ where
 {
     #[inline]
     fn l2(&self) -> L2 {
-        // SAFETY: Cow construction proves Arch can execute.
+        if self.is_owned() {
+            crate::arch::assert_arch_executable::<Arch>();
+        }
+        // SAFETY: owned buffers passed the check above. Borrowing requires
+        // a validated SimdView for this architecture.
         unsafe { L2::reduce::<T, Arch>(self.as_ref()) }
     }
 
@@ -152,14 +154,14 @@ where
     #[inline]
     #[must_use]
     pub fn norm_sq(&self) -> T {
-        self.l2().norm_sq()
+        self.l2().finish::<T, true>(self.as_ref())
     }
 
     /// Euclidean norm, independent of the representability of the squared norm.
     #[inline]
     #[must_use]
     pub fn norm(&self) -> T {
-        self.l2().norm(self.as_ref())
+        self.l2().finish::<T, false>(self.as_ref())
     }
 }
 
@@ -184,7 +186,7 @@ where
         let (factor, inv_root) = state.normalization_factors();
         let data = self.as_ref();
         let mut out: AlignedVec<T, Align> = AlignedVec::with_capacity(data.len());
-        // SAFETY: Cow proves the ISA; the new buffer has sufficient capacity
+        // SAFETY: l2 checked the ISA. The new buffer has sufficient capacity
         // and does not overlap the input. The provider initializes every slot.
         unsafe {
             Arch::wide_l2_write(

@@ -1,4 +1,4 @@
-//! Resolve ambiguous overflow without changing the ordinary SIMD reduction.
+//! Resolve ambiguous range boundaries without changing the ordinary SIMD reduction.
 //!
 //! A block can lose low bits before compensation sees it. Near overflow,
 //! truncating one such bit can change the category of the answer. Re-read
@@ -35,42 +35,53 @@ impl Squares {
         }
     }
 
-    fn root<T: FloatElement>(&self) -> T {
+    fn round<T: FloatElement, const SQUARED: bool>(&self) -> T {
         let i = self
             .0
             .iter()
             .rposition(|&x| x != 0)
             .expect("positive boundary norm");
-        let exponent = 32 * i + (self.0[i].ilog2() as usize / 2);
+        let top = 64 * i + self.0[i].ilog2() as usize;
+        // Exponents count units of 2^-1074. Squared inputs use units
+        // of 2^-2148. Retain the fixed 2^-1074 spacing below MIN_POSITIVE.
+        let (exponent, shift) = if SQUARED {
+            if top < 1073 {
+                return T::ZERO;
+            }
+            let leading = top.max(1074 + 52);
+            (leading - 1074, leading - 53)
+        } else {
+            let leading = top / 2;
+            (leading, 2 * (leading - 53))
+        };
         if exponent >= 2098 {
             return T::INFINITY;
         }
-        // Read the top 107 or 108 bits, preserving a sticky bit below.
-        // The integer square root gives 53 significand bits and a round
-        // bit because floor(sqrt(floor(x))) = floor(sqrt(x)).
-        let shift = 2 * (exponent - 53);
+        // Keep a significand and one round bit. For the norm, read
+        // 107 or 108 bits before the integer root because
+        // floor(sqrt(floor(x))) = floor(sqrt(x)).
         let (word, offset) = (shift / 64, shift % 64);
         let mut high = 0u128;
         for &limb in self.0[word + 1..=i].iter().rev() {
             high = (high << 64) | u128::from(limb);
         }
         high = (high << (64 - offset)) | u128::from(self.0[word] >> offset);
-        let root = high.isqrt();
-        let tail = root * root != high
+        let retained = if SQUARED { high } else { high.isqrt() };
+        let tail = (!SQUARED && retained * retained != high)
             || self.0[word] & ((1u64 << offset) - 1) != 0
             || self.0[..word].iter().any(|&x| x != 0);
-        let mut significand = (root >> 1) as u64;
+        let mut significand = (retained >> 1) as u64;
         if T::BYTE_WIDTH == 8 {
             // Nearest, ties to even. Carry out of the significand advances
             // the exponent, including MAX rounding up to positive infinity.
-            significand += u64::from(root & 1 != 0 && (tail || significand & 1 != 0));
+            significand += u64::from(retained & 1 != 0 && (tail || significand & 1 != 0));
         } else {
             // Round to odd before narrowing so a midpoint cannot be created
             // or destroyed by an intermediate binary64 rounding.
-            significand |= u64::from(root & 1 != 0 || tail);
+            significand |= u64::from(retained & 1 != 0 || tail);
         }
-        // The hidden bit adds one to the biased exponent. The boundary
-        // always lies in the normal range of binary64.
+        // The hidden bit adds one to the biased exponent. A subnormal
+        // lacks that bit and therefore keeps exponent field zero.
         let bits = (((exponent - 52) as u64) << 52) + significand;
         T::from_f64(f64::from_bits(bits))
     }
@@ -78,10 +89,10 @@ impl Squares {
 
 #[cold]
 #[inline(never)]
-pub(super) fn norm<T: FloatElement>(data: &[T]) -> T {
+pub(super) fn finish<T: FloatElement, const SQUARED: bool>(data: &[T]) -> T {
     let mut squares = Squares([0; WORDS]);
     for &x in data {
         squares.add(x.to_f64());
     }
-    squares.root()
+    squares.round::<T, SQUARED>()
 }
