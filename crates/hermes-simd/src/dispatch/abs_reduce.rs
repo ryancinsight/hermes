@@ -162,4 +162,27 @@ mod tests {
         let data = [-3.0f64, -7.5, -0.25, -7.25];
         assert_eq!(abs_max(&data), 7.5);
     }
+
+    /// Eunomia 0.13 saturates signed `abs(MIN)` to `MAX`; every backend's
+    /// lane `abs` and the scalar tail follow it, so `|MIN|` never reads as
+    /// the negative `MIN`, wherever `MIN` falls in the slice.
+    #[test]
+    fn signed_abs_reductions_saturate_min_across_tail_sizes() {
+        use hermes_simd_core::scalar::{I16, I32, I8};
+
+        for &len in &[1usize, 3, 7, 17, 65] {
+            let mut data = alloc::vec![I8(-3); len];
+            data[len - 1] = I8(i8::MIN);
+            assert_eq!(abs_max(&data), I8(i8::MAX), "I8 len {len}");
+
+            let mut data = alloc::vec![I16(-3); len];
+            data[len / 2] = I16(i16::MIN);
+            assert_eq!(abs_max(&data), I16(i16::MAX), "I16 len {len}");
+
+            let mut data = alloc::vec![I32(-3); len];
+            data[0] = I32(i32::MIN);
+            assert_eq!(abs_max(&data), I32(i32::MAX), "I32 len {len}");
+        }
+        assert_eq!(abs_sum(&[I32(i32::MIN)]), I32(i32::MAX));
+    }
 }

@@ -1,4 +1,14 @@
-# Checklist — 0.11.0 runtime release [minor]
+# Checklist — 0.12.0 Eunomia 0.13 provider [minor]
+
+- [x] [minor] Require Eunomia `0.13.0` and Mnemosyne Memory `0.11.0`, and
+  advance the four library manifests and internal edges to 0.12.0
+  ([ADR 028](docs/adr/028-eunomia-013-provider.md)).
+- [x] [patch] Fill inactive generic tail lanes with `ONE` so integer
+  division never divides padding.
+- [ ] [minor] Regenerate the lock from crates.io after the providers
+  publish. Record exact-head CI, SemVer and four registry receipts.
+
+## 0.11.0 runtime release [minor]
 
 - [x] [patch] Reproduce the finite-limit failure on `0a31b244` and the
   squared-range and normalization failures on `1c6b6269`. Exercise the
