@@ -42,12 +42,16 @@ pub fn max<T: SimdOps>(data: &[T]) -> T {
 }
 
 /// Reduces the slice to `Σ |x|` (L1-norm accumulator); `T::ZERO` for empty.
+///
+/// Signed integer `|MIN|` saturates to `MAX`, following Eunomia's `abs`.
 #[inline(always)]
 pub fn abs_sum<T: SimdOps>(data: &[T]) -> T {
     T::abs_sum(data)
 }
 
 /// Reduces the slice to `max |x|` (∞-norm accumulator); `T::ZERO` for empty.
+///
+/// Signed integer `|MIN|` saturates to `MAX`, following Eunomia's `abs`.
 #[inline(always)]
 pub fn abs_max<T: SimdOps>(data: &[T]) -> T {
     T::abs_max(data)
@@ -202,10 +206,18 @@ pub fn elementwise_sub<T: SimdOps>(a: &[T], b: &[T], out: &mut [T]) -> Result<()
 
 /// Computes the elementwise quotient of two slices and writes to `out`.
 ///
+/// Integer lanes follow Eunomia's `/`: `MIN / -1` wraps to `MIN`.
+///
 /// # Errors
 ///
 /// Returns [`SimdError::LengthMismatch`] when the input and output lengths do
 /// not match.
+///
+/// # Panics
+///
+/// Panics when an `I8`, `I16` or `I32` divisor in `b` is zero, as the
+/// primitive integers do. The padding lanes of a partial SIMD tail never
+/// divide by zero.
 #[inline(always)]
 pub fn elementwise_div<T: SimdOps>(a: &[T], b: &[T], out: &mut [T]) -> Result<(), SimdError> {
     T::elementwise_div(a, b, out)

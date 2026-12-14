@@ -207,6 +207,51 @@ fn test_zip_into_div() {
     }
 }
 
+/// Integer division through a partial tail: the inactive lanes of the masked
+/// tail load must not form a `0 / 0` integer quotient. Eunomia 0.13 makes
+/// `I8`/`I16`/`I32` `/` panic on a zero divisor, so a zero-filled padding lane
+/// would panic even though every live divisor is nonzero.
+#[test]
+fn test_integer_div_partial_tail_ignores_padding_lanes() {
+    use hermes_simd::{elementwise_div, I16, I32, I8};
+
+    // Seven elements leave a partial tail at every backend width.
+    let a = [100, -90, 81, 64, -49, 36, 25].map(I32);
+    let b = [3, 5, -9, 8, 7, -6, 4].map(I32);
+    let expected: Vec<I32> = a.iter().zip(&b).map(|(&x, &y)| x / y).collect();
+
+    let mut out = vec![I32(0); a.len()];
+    elementwise_div(&a, &b, &mut out).unwrap();
+    assert_eq!(out, expected);
+
+    let mut out = vec![I32(0); a.len()];
+    let a_view = SimdView::<'_, I32, Scalar, Unaligned, Unmasked, &[I32]>::new(&a).unwrap();
+    let b_view = SimdView::<'_, I32, Scalar, Unaligned, Unmasked, &[I32]>::new(&b).unwrap();
+    a_view.zip_into(&b_view, &mut out, Div).unwrap();
+    assert_eq!(out, expected);
+
+    let mut in_place = a;
+    let b_view = SimdView::<'_, I32, Scalar, Unaligned, Unmasked, &[I32]>::new(&b).unwrap();
+    SimdView::<'_, I32, Scalar, Unaligned, Unmasked, &mut [I32]>::new_mut(&mut in_place)
+        .unwrap()
+        .transform_in_place(&b_view, Div)
+        .unwrap();
+    assert_eq!(in_place.as_slice(), expected.as_slice());
+
+    let a16 = [I16(30), I16(-21), I16(9)];
+    let b16 = [I16(7), I16(4), I16(-2)];
+    let mut out16 = [I16(0); 3];
+    elementwise_div(&a16, &b16, &mut out16).unwrap();
+    assert_eq!(out16, [I16(4), I16(-5), I16(-4)]);
+
+    let a8 = [I8(127), I8(-128), I8(5)];
+    let b8 = [I8(2), I8(-1), I8(5)];
+    let mut out8 = [I8(0); 3];
+    elementwise_div(&a8, &b8, &mut out8).unwrap();
+    // `MIN / -1` wraps to `MIN`, the modular contract of `+`, `-` and `*`.
+    assert_eq!(out8, [I8(63), I8(-128), I8(1)]);
+}
+
 // ---------------------------------------------------------------------------
 // Error paths
 // ---------------------------------------------------------------------------

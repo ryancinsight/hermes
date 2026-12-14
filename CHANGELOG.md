@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.12.0 — Unreleased
+
+### Breaking
+
+- [major] The four library crates require Eunomia `0.13.0` for scalar
+  types, kernel bounds and re-exports, and Mnemosyne Memory `0.11.0` on
+  the same Git source. Consumers advance Hermes and Eunomia together to
+  share one scalar type identity. The macro crate stays at `0.9.0`. See
+  [ADR 028](docs/adr/028-eunomia-013-provider.md).
+- [major] Integer lanes follow Eunomia 0.13 arithmetic on every backend.
+  `elementwise_div`, `Div` views and `SimdCow` division panic on an
+  `I8`, `I16` or `I32` zero divisor; they returned `0`. `abs`,
+  `abs_sum` and `abs_max` saturate signed `|MIN|` to `MAX`; they returned
+  `MIN` in release builds and panicked in debug builds.
+
+### Fixed
+
+- [patch] The generic `zip_into` and `transform_in_place` tails fill
+  inactive lanes with `ONE` instead of zero. Integer `Div` no longer
+  divides zero padding when every live divisor is nonzero. The masked
+  store discards those lanes, so other operations are unchanged.
+- [patch] `hermes-simd-core`'s `libnuma` locality check returns its result
+  as the block value, so all-feature Clippy passes.
+
+### Migration from 0.11
+
+- Set the four runtime requirements to `0.12` and Eunomia to `0.13`
+  together. Use `NumericElement::checked_div` where a zero integer divisor
+  is possible.
+- Code that named `AbsoluteTolerance::ZERO` uses `ZERO_TOLERANCE`.
+  `Complex<T>` is a `NumericElement` only for real components.
+
 ## 0.11.0 — 2026-12-12
 
 ### Fixed
