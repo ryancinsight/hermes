@@ -19,8 +19,10 @@
 
 - [patch] The generic `zip_into` and `transform_in_place` tails fill
   inactive lanes with `ONE` instead of zero. Integer `Div` no longer
-  divides zero padding when every live divisor is nonzero. The masked
-  store discards those lanes, so other operations are unchanged.
+  divides zero padding when every live divisor is nonzero; plain `i8`,
+  `i16` and `i32` slices already panicked there on 0.11 whenever the length
+  left a partial tail. The masked store discards those lanes, so other
+  operations are unchanged.
 - [patch] `hermes-simd-core`'s `libnuma` locality check returns its result
   as the block value, so all-feature Clippy passes.
 

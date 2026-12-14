@@ -206,7 +206,9 @@ pub fn elementwise_sub<T: SimdOps>(a: &[T], b: &[T], out: &mut [T]) -> Result<()
 
 /// Computes the elementwise quotient of two slices and writes to `out`.
 ///
-/// Integer lanes follow Eunomia's `/`: `MIN / -1` wraps to `MIN`.
+/// Integer lanes follow the element type's `/`: for Eunomia's `I8`, `I16`
+/// and `I32` wrappers `MIN / -1` wraps to `MIN`; for the primitive integers it
+/// panics, as `i32::MIN / -1` does.
 ///
 /// # Errors
 ///
@@ -215,9 +217,10 @@ pub fn elementwise_sub<T: SimdOps>(a: &[T], b: &[T], out: &mut [T]) -> Result<()
 ///
 /// # Panics
 ///
-/// Panics when an `I8`, `I16` or `I32` divisor in `b` is zero, as the
-/// primitive integers do. The padding lanes of a partial SIMD tail never
-/// divide by zero.
+/// Panics when an integer divisor in `b` is zero, for the primitive integers
+/// and Eunomia's `I8`, `I16` and `I32` alike, and when a primitive integer
+/// lane computes `MIN / -1`. The padding lanes of a partial SIMD tail never
+/// divide.
 #[inline(always)]
 pub fn elementwise_div<T: SimdOps>(a: &[T], b: &[T], out: &mut [T]) -> Result<(), SimdError> {
     T::elementwise_div(a, b, out)
