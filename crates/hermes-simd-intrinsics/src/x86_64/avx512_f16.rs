@@ -12,9 +12,11 @@
 //! Server, Zen 4) fall back to the per-lane Eunomia software operations.
 //! The fallback is bit-identical to the native path for every
 //! elementwise operation — each is a single binary16 rounding under
-//! both — and the reductions evaluate the *same* documented association
-//! with scalar adds, so the reduction partition below is a property of
-//! this kernel, not of the host it happens to run on.
+//! both. `fmadd` is `_mm512_fmadd_ph` or `F16::scalar_fmadd`, both one
+//! rounding of the exact `a·b+c`, so `fmadd(40, 60.625, 2^-14)` is 2426
+//! on every host. The reductions evaluate the *same* documented
+//! association with scalar adds, so the reduction partition below is a
+//! property of this kernel, not of the host it happens to run on.
 //!
 //! # Reduction partition (the contract)
 //!
@@ -621,21 +623,44 @@ mod tests {
         (bits_a.map(F16::from_bits), bits_b.map(F16::from_bits))
     }
 
+    /// `fmadd` operands. Lane 0 is `fmadd(40, 60.625, 2^-14)`, whose
+    /// addend is not `b`. The other lanes keep `c = b`.
+    fn fmadd_operands() -> ([F16; 32], [F16; 32], [F16; 32]) {
+        let (mut a, mut b) = operands();
+        let mut c = b;
+        a[0] = F16::from_bits(0x5100);
+        b[0] = F16::from_bits(0x5394);
+        c[0] = F16::from_bits(0x0400);
+        (a, b, c)
+    }
+
     /// The native AVX512FP16 arithmetic must be bitwise-equal to
-    /// Eunomia's scalar semantics (convert→f32-op→round-back, applied
-    /// lane by lane — the Scalar kernel's own definition; the Scalar
+    /// Eunomia's single binary16 rounding, lane by lane (the Scalar
     /// kernel is 8 lanes wide, so it cannot be invoked on a 32-lane
-    /// vector directly) on every finite pattern: each operation is a
-    /// single binary16 rounding under both. Skips (with a notice) only
-    /// on a host without AVX512FP16, where the kernel's software
-    /// fallback is what would be compared.
+    /// vector directly). `fmadd` rounds the exact `a·b+c` once. The
+    /// witness lane is checked on every host. The full native compare
+    /// skips (with a notice) only on a host without AVX512FP16, where
+    /// it would be comparing the software fallback to itself.
     #[test]
     fn native_arithmetic_matches_scalar_bitwise() {
+        let (a, b) = operands();
+        let (fa, fb, fc) = fmadd_operands();
+        // SAFETY: `Avx512::fmadd` probes AVX512FP16 and uses `scalar_fmadd`
+        // when the extension is absent. The operands are plain values.
+        let fma = unsafe { <Avx512 as BackendKernel<F16>>::fmadd(fa, fb, fc) };
+        assert_eq!(fma[0].to_bits(), 0x68BD, "fmadd(40, 60.625, 2^-14)");
+        let doubled = F16::from_f32(fa[0].to_f32().mul_add(fb[0].to_f32(), fc[0].to_f32()));
+        assert_eq!(
+            doubled.to_bits(),
+            0x68BC,
+            "fixture must show the double rounding"
+        );
+        assert_ne!(fma[0].to_bits(), doubled.to_bits());
+
         if !avx512fp16_available() {
-            eprintln!("skipping: host lacks avx512fp16");
+            eprintln!("skipping native compare: host lacks avx512fp16");
             return;
         }
-        let (a, b) = operands();
 
         // SAFETY: avx512fp16 confirmed above; array operands are plain values.
         let (hw_add, hw_sub, hw_mul, hw_fma) = unsafe {
@@ -643,7 +668,7 @@ mod tests {
                 <Avx512 as BackendKernel<F16>>::add(a, b),
                 <Avx512 as BackendKernel<F16>>::sub(a, b),
                 <Avx512 as BackendKernel<F16>>::mul(a, b),
-                <Avx512 as BackendKernel<F16>>::fmadd(a, b, b),
+                <Avx512 as BackendKernel<F16>>::fmadd(fa, fb, fc),
             )
         };
 
@@ -651,7 +676,7 @@ mod tests {
             let sw_add = a[i] + b[i];
             let sw_sub = a[i] - b[i];
             let sw_mul = a[i] * b[i];
-            let sw_fma = a[i].scalar_fmadd(b[i], b[i]);
+            let sw_fma = fa[i].scalar_fmadd(fb[i], fc[i]);
             assert_eq!(hw_add[i].to_bits(), sw_add.to_bits(), "add lane {i}");
             assert_eq!(hw_sub[i].to_bits(), sw_sub.to_bits(), "sub lane {i}");
             assert_eq!(hw_mul[i].to_bits(), sw_mul.to_bits(), "mul lane {i}");

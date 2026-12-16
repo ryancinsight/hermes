@@ -10,10 +10,12 @@
 //! Hosts without `FEAT_FP16` (pre-ARMv8.2 cores and v8.2 cores where the
 //! optional extension is absent) fall back to the per-lane Eunomia software
 //! operations. The fallback is bit-identical to the native path for every
-//! elementwise operation — each is a single binary16 rounding under both —
-//! and the reductions evaluate the *same* documented association with
-//! scalar adds, so the reduction partition below is a property of this
-//! kernel, not of the host it happens to run on.
+//! elementwise operation — each is a single binary16 rounding under both.
+//! `fmadd` is `vfmaq_f16` or `F16::scalar_fmadd`, both one rounding of the
+//! exact `a·b+c`, so `fmadd(40, 60.625, 2^-14)` is 2426 on every host.
+//! The reductions evaluate the *same* documented association with scalar
+//! adds, so the reduction partition below is a property of this kernel,
+//! not of the host it happens to run on.
 //!
 //! # Reduction partition (the contract)
 //!
@@ -515,18 +517,45 @@ mod tests {
         (bits_a.map(F16::from_bits), bits_b.map(F16::from_bits))
     }
 
+    /// `fmadd` operands. Lane 0 is `fmadd(40, 60.625, 2^-14)`, whose exact
+    /// sum sits just above the 2424/2426 tie. `c` is not `b` on that lane;
+    /// the other lanes keep `c = b`.
+    fn fmadd_operands() -> ([F16; 8], [F16; 8], [F16; 8]) {
+        let (mut a, mut b) = operands();
+        let mut c = b;
+        a[0] = F16::from_bits(0x5100);
+        b[0] = F16::from_bits(0x5394);
+        c[0] = F16::from_bits(0x0400);
+        (a, b, c)
+    }
+
     /// The native FP16 arithmetic must be bitwise-equal to the Scalar
-    /// kernel (Eunomia's convert→f32-op→round-back semantics) on every
-    /// finite pattern: each operation is a single binary16 rounding under
-    /// both. Skips (with a notice) only on a host without `FEAT_FP16`,
-    /// where the kernel's software fallback is what would be compared.
+    /// kernel on every finite pattern: each operation is a single binary16
+    /// rounding under both, and `fmadd` rounds the exact `a·b+c` once
+    /// (not an f32 FMA followed by a narrowing conversion). The witness
+    /// lane is checked on every host. The full native compare skips (with
+    /// a notice) only on a host without `FEAT_FP16`, where it would be
+    /// comparing the software fallback to itself.
     #[test]
     fn native_arithmetic_matches_scalar_bitwise() {
+        let (a, b) = operands();
+        let (fa, fb, fc) = fmadd_operands();
+        // SAFETY: `Neon::fmadd` probes `FEAT_FP16` and uses `scalar_fmadd`
+        // when the extension is absent. The operands are plain values.
+        let fma = unsafe { <Neon as BackendKernel<F16>>::fmadd(fa, fb, fc) };
+        assert_eq!(fma[0].to_bits(), 0x68BD, "fmadd(40, 60.625, 2^-14)");
+        let doubled = F16::from_f32(fa[0].to_f32().mul_add(fb[0].to_f32(), fc[0].to_f32()));
+        assert_eq!(
+            doubled.to_bits(),
+            0x68BC,
+            "fixture must show the double rounding"
+        );
+        assert_ne!(fma[0].to_bits(), doubled.to_bits());
+
         if !fp16_available() {
-            eprintln!("skipping: host lacks the NEON FP16 extension");
+            eprintln!("skipping native compare: host lacks the NEON FP16 extension");
             return;
         }
-        let (a, b) = operands();
 
         // SAFETY: fp16 confirmed above; array operands are plain values.
         let (hw_add, hw_sub, hw_mul, hw_fma) = unsafe {
@@ -534,7 +563,7 @@ mod tests {
                 <Neon as BackendKernel<F16>>::add(a, b),
                 <Neon as BackendKernel<F16>>::sub(a, b),
                 <Neon as BackendKernel<F16>>::mul(a, b),
-                <Neon as BackendKernel<F16>>::fmadd(a, b, b),
+                <Neon as BackendKernel<F16>>::fmadd(fa, fb, fc),
             )
         };
         // SAFETY: the Scalar kernel requires no ISA feature.
@@ -543,7 +572,7 @@ mod tests {
                 <Scalar as BackendKernel<F16>>::add(a, b),
                 <Scalar as BackendKernel<F16>>::sub(a, b),
                 <Scalar as BackendKernel<F16>>::mul(a, b),
-                <Scalar as BackendKernel<F16>>::fmadd(a, b, b),
+                <Scalar as BackendKernel<F16>>::fmadd(fa, fb, fc),
             )
         };
 

@@ -17,6 +17,11 @@
 
 ### Fixed
 
+- [patch] Binary16 `fmadd` is one rounding of the exact `a·b + c` on every
+  backend. The AVX2 F16C path no longer narrows an f32 FMA: that returned
+  2424 for `fmadd(40, 60.625, 2^-14)`, and the correctly rounded result is
+  2426. NEON FP16 and AVX512FP16 already fused in hardware; their tests
+  now include that tie, and the software lanes use `F16::scalar_fmadd`.
 - [patch] The generic `zip_into` and `transform_in_place` tails fill
   inactive lanes with `ONE` instead of zero. Integer `Div` no longer
   divides zero padding when every live divisor is nonzero; plain `i8`,

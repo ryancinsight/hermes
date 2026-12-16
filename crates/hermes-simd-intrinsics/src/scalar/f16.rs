@@ -251,3 +251,51 @@ impl BackendKernel<F16> for Scalar {
         core::array::from_fn(|i| (v[i].to_bits() >> 15) != 0)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Single binary16 rounding of `a·b+c`, including the ties where an f32
+    /// FMA followed by a narrowing conversion returns the other neighbor.
+    #[test]
+    fn scalar_fmadd_rounds_the_fused_sum_once() {
+        // (bits a, bits b, bits c, single-rounded bits)
+        let cases: [(u16, u16, u16, u16); 5] = [
+            // 40 * 60.625 + 2^-14 = 2425 + 2^-14 → 2426, not the f32 path's 2424.
+            (0x5100, 0x5394, 0x0400, 0x68BD),
+            // Exact tie 2425 rounds to even (2424).
+            (0x5100, 0x5394, 0x0000, 0x68BC),
+            // Negative image of the first witness.
+            (0xD100, 0x5394, 0x8400, 0xE8BD),
+            // Exact sum just below a tie. The f32 path lands on the tie and
+            // rounds to even (0x3E02); one rounding selects 0x3E01.
+            (0x3E00, 0x3C01, 0x8001, 0x3E01),
+            // 1.015625 * 1.03125 + 2^-24.
+            (0x3C10, 0x3C20, 0x0001, 0x3C31),
+        ];
+        for (ab, bb, cb, expect) in cases {
+            let (a, b, c) = (F16::from_bits(ab), F16::from_bits(bb), F16::from_bits(cb));
+            assert_eq!(
+                a.scalar_fmadd(b, c).to_bits(),
+                expect,
+                "scalar_fmadd({ab:#06x}, {bb:#06x}, {cb:#06x})"
+            );
+            let doubled = F16::from_f32(a.to_f32().mul_add(b.to_f32(), c.to_f32()));
+            if expect == 0x68BD || expect == 0xE8BD || expect == 0x3E01 || expect == 0x3C31 {
+                assert_ne!(
+                    doubled.to_bits(),
+                    expect,
+                    "double rounding must disagree on ({ab:#06x}, {bb:#06x}, {cb:#06x})"
+                );
+            }
+        }
+
+        let witness = [F16::from_bits(0x5100); 8];
+        let factor = [F16::from_bits(0x5394); 8];
+        let addend = [F16::from_bits(0x0400); 8];
+        // SAFETY: the Scalar kernel has no ISA precondition.
+        let got = unsafe { <Scalar as BackendKernel<F16>>::fmadd(witness, factor, addend) };
+        assert!(got.iter().all(|lane| lane.to_bits() == 0x68BD));
+    }
+}
