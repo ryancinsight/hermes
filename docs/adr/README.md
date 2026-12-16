@@ -36,3 +36,4 @@
 | [025](025-eunomia-010-cohort.md) | Adopt the Eunomia 0.10 provider cohort | Accepted |
 | [026](026-release-scope.md) | Hermes 1.0 Release Scope | Accepted |
 | [027](027-eunomia-012-provider.md) | Hermes adopts the published Eunomia 0.12 provider | Accepted |
+| [028](028-eunomia-013-provider.md) | Hermes adopts the Eunomia 0.13 provider | Accepted |

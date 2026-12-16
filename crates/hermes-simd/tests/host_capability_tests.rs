@@ -120,11 +120,16 @@ fn runtime_dispatch_accepts_inline_bounds_and_borrowed_outputs() {
             .expect("invariant: a SIMD lane count fits in u16"),
     );
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    let avx2_lanes = f32::from(
+        u16::try_from(<Avx2 as SimdStorage<eunomia::F16>>::LANE_COUNT)
+            .expect("invariant: a SIMD lane count fits in u16"),
+    );
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     let expected_lanes = if expected_x86_feature!("avx2")
         && expected_x86_feature!("fma")
         && expected_x86_feature!("f16c")
     {
-        16.0
+        avx2_lanes
     } else {
         scalar_lanes
     };
@@ -305,8 +310,20 @@ fn forced_dispatch_returns_view_for_each_supported_target() {
     }
 }
 
+/// Exact-data agreement check — not a cross-backend agreement proof.
+///
+/// The fixtures are small integers: every operand, product and partial
+/// sum is exactly representable, so every evaluation order yields the
+/// same bits and the `sum`/`dot` bit-equality asserted below can only
+/// fail on a shape or routing error. It cannot detect reassociation,
+/// which non-dyadic data exhibits on every backend (lane counts and
+/// unroll differ per backend, so the partitions differ). The numerical
+/// oracle for reductions on general data is the per-backend
+/// forward-error property in `property_tests.rs`. The elementwise
+/// comparisons (mul/add/sub, gather, select) are per-element operations
+/// and remain bit-exact by construction on any data.
 #[test]
-fn forced_dense_facade_matches_scalar_for_every_supported_target() {
+fn forced_dense_facade_agrees_with_scalar_on_exact_data_for_every_supported_target() {
     let a: Vec<f32> = (0..96).map(|i| (i % 9) as f32 - 4.0).collect();
     let b: Vec<f32> = (0..96).map(|i| (i % 7) as f32 - 3.0).collect();
     let indices = [95, 0, 17, 31, 64, 7, 88, 45, 3, 72, 11, 59];
@@ -412,6 +429,9 @@ fn assert_dense_view_matches_target<Arch>(
 ) where
     Arch: SimdArch + SimdKernel<f32>,
 {
+    // Exact-data order check: on these fixtures every evaluation order is
+    // exact, so bit-equality is the right standard here — and only here
+    // (see the calling test's comment).
     assert_eq!(a.sum().to_bits(), expected.sum_bits, "{target:?} sum");
     assert_eq!(
         a.dot(b).unwrap().to_bits(),
@@ -473,8 +493,14 @@ where
     }
 }
 
+/// Exact-data check: the fixtures are dyadic (integers and halves), so
+/// the AVX2 view and the runtime-dispatched reduction — which may select
+/// a different backend with a different partition — agree bit-for-bit.
+/// On non-dyadic data the partitions reassociate and only the
+/// forward-error bound in `property_tests.rs` relates them; this test
+/// proves routing and shape, not a bit-identity guarantee for reductions.
 #[test]
-fn avx2_backend_matches_runtime_dispatch_on_this_host() {
+fn avx2_backend_matches_runtime_dispatch_on_exact_data() {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
         if !(expected_x86_feature!("avx2") && expected_x86_feature!("fma")) {

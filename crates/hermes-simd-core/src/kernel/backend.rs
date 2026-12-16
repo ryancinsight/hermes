@@ -166,6 +166,21 @@ pub trait BackendKernel<T: crate::scalar::Scalar>:
     /// Loop unrolling register accumulation factor to break loop-carried dependency chains.
     const UNROLL_FACTOR: usize = 4;
 
+    /// Compile-time guard that [`UNROLL_FACTOR`](Self::UNROLL_FACTOR) is the
+    /// four-way unroll the reduction and dispatch kernels are written
+    /// against: their bodies seed and step exactly four accumulators while
+    /// their stride is `LANE_COUNT * UNROLL_FACTOR`, so a larger value would
+    /// silently skip elements the body never processes and a smaller one
+    /// would read and write past the unrolled length. Referencing this const
+    /// in those kernels forces the assertion to be evaluated for each
+    /// concrete backend at monomorphization, the same mechanism as
+    /// [`LANE_BOUND_CHECK`](Self::LANE_BOUND_CHECK), turning a would-be
+    /// silent wrong result or out-of-bounds access into a compile error.
+    const UNROLL_BOUND_CHECK: () = assert!(
+        Self::UNROLL_FACTOR == 4,
+        "BackendKernel::UNROLL_FACTOR must be 4; the reduction and dispatch kernels hardcode a four-accumulator unroll"
+    );
+
     /// Whether this scalar/backend pair requires the x86 F16C feature in
     /// addition to the architecture marker's ordinary target features.
     ///
@@ -322,6 +337,38 @@ pub trait BackendKernel<T: crate::scalar::Scalar>:
     /// assert!((total - 10.0_f32).abs() < 1e-6);
     /// ```
     unsafe fn sum_reduce(v: Self::Vector) -> T;
+
+    /// Sum squares in binary64 after scaling by a finite binary factor.
+    /// The caller supplies at most 256 elements. For formats narrower than
+    /// binary64, the scaling factor must be exactly 1.
+    ///
+    /// # Safety
+    /// The backend's target features must be available.
+    unsafe fn wide_l2_sum(data: &[T], factor: f64) -> f64
+    where
+        T: crate::scalar::FloatElement,
+    {
+        crate::ops::l2::wide_l2_sum(data, factor)
+    }
+
+    /// Normalize into uninitialized output without narrowing intermediate values.
+    ///
+    /// # Safety
+    /// The backend's target features must be available. Output must have at
+    /// least `data.len()` slots; input and output must not overlap. For
+    /// formats narrower than binary64, the scaling factor must be exactly 1.
+    unsafe fn wide_l2_write(
+        data: &[T],
+        out: &mut [core::mem::MaybeUninit<T>],
+        factor: f64,
+        inv_root: f64,
+    ) where
+        T: crate::scalar::FloatElement,
+    {
+        for (dst, &x) in out.iter_mut().zip(data) {
+            dst.write(T::from_f64((x.to_f64() * factor) * inv_root));
+        }
+    }
 
     // -------------------------------------------------------------------------
     // Masked Load / Store (merge masking: inactive lanes come from `src`)

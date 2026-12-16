@@ -8,18 +8,15 @@
 //!
 //! # Norm and Normalize
 //!
-//! - `norm_sq` — squared Euclidean norm: `∑ self[i]²`. Delegates to `zip_reduce(Dot)`.
-//! - `norm`    — Euclidean norm: `sqrt(norm_sq)`. Uses `T::sqrt_scalar` from `FloatElement`.
-//! - `normalize` — returns a unit-length owned `SimdCow<'static, T, Arch, Align>`.
-//!   Empty or zero-norm vectors return `zeros(self.len())` rather than NaN / division by zero.
+//! - Norms independently round a shared scaled, widened reduction.
+//! - Normalization consumes that state directly, even when the public norm
+//!   overflows. Empty and truly zero vectors return zeros.
 //!
 //! # Safety
 //!
-//! Two obligations recur here. Kernel calls are `#[target_feature]`-gated, and
-//! that precondition holds by construction: a `SimdCow` exists only for an
-//! architecture the host can execute, since its borrowed form comes from
-//! [`SimdView::new`](crate::view::SimdView::new) and its owned constructors
-//! assert the same condition. The second is local — these routines build their
+//! Borrowed views prove that the target can execute. The public owned
+//! variant can wrap a buffer directly, so L2 checks its target at dispatch.
+//! The second obligation is local — these routines build their
 //! output buffer with `with_capacity` and write it through a raw pointer,
 //! raising the length only once every element is initialized. That avoids both
 //! a zero-fill of a buffer about to be overwritten and any `&mut [T]` spanning
@@ -34,7 +31,7 @@ use super::SimdCow;
 use crate::align::Alignment;
 use crate::arch::SimdArch;
 use crate::kernel::{SimdArith, SimdCompare, SimdKernel, SimdLoadStore, SimdMask, SimdReduce};
-use crate::ops::{Dot, Sub};
+use crate::ops::{l2::L2, Sub};
 use crate::scalar::{FloatElement, Scalar};
 use crate::vec::AlignedVec;
 use crate::view::SimdError;
@@ -142,22 +139,29 @@ where
     Arch: SimdArch + SimdLoadStore<T> + SimdArith<T> + SimdCompare<T> + SimdMask<T> + SimdReduce<T>,
     Align: Alignment,
 {
-    /// Squared Euclidean norm: `∑ self[i]²`.
-    ///
-    /// Zero-copy: delegates to `zip_reduce(Dot)` which is a single SIMD pass.
     #[inline]
-    pub fn norm_sq(&self) -> T {
-        let v = self.view();
-        v.zip_reduce(&v, Dot).unwrap_or(T::ZERO)
+    fn l2(&self) -> L2 {
+        if self.is_owned() {
+            crate::arch::assert_arch_executable::<Arch>();
+        }
+        // SAFETY: owned buffers passed the check above. Borrowing requires
+        // a validated SimdView for this architecture.
+        unsafe { L2::reduce::<T, Arch>(self.as_ref()) }
     }
 
-    /// Euclidean norm: `√(∑ self[i]²)`.
-    ///
-    /// Delegates to `norm_sq` then `T::sqrt` from `NumericElement`.
+    /// Squared Euclidean norm, rounded to storage precision at return.
+    /// The final result may legitimately overflow or underflow.
+    #[inline]
+    #[must_use]
+    pub fn norm_sq(&self) -> T {
+        self.l2().finish::<T, true>(self.as_ref())
+    }
+
+    /// Euclidean norm, independent of the representability of the squared norm.
     #[inline]
     #[must_use]
     pub fn norm(&self) -> T {
-        self.norm_sq().sqrt()
+        self.l2().finish::<T, false>(self.as_ref())
     }
 }
 
@@ -167,23 +171,33 @@ where
     Arch: SimdArch + SimdKernel<T>,
     Align: Alignment,
 {
-    /// Returns a unit-length copy: `self / ‖self‖`.
+    /// Returns a unit-length copy, with one allocation and no temporary vector.
     ///
-    /// - Empty vector → empty `SimdCow<'static, T, Arch, Align>`.
-    /// - Zero-norm vector → `zeros(self.len())` (safe, no NaN).
-    /// - Otherwise → `self * (1 / ‖self‖)`.
-    ///
-    /// One allocation for the output `AlignedVec`.
+    /// Empty and truly zero vectors return zeros. NaN input yields NaN outputs;
+    /// infinity yields NaN on infinite lanes and signed zero on finite lanes,
+    /// where supported by the storage format.
     #[inline]
     #[must_use]
     pub fn normalize(&self) -> SimdCow<'static, T, Arch, Align> {
-        let n = self.norm();
-        if n == T::ZERO {
+        let state = self.l2();
+        if state.is_zero() {
             return SimdCow::zeros(self.len());
         }
-        // Compute reciprocal once, multiply — avoids a per-element division.
-        let inv = T::ONE / n;
-        self.mul_scalar_cow(inv)
+        let (factor, inv_root) = state.normalization_factors();
+        let data = self.as_ref();
+        let mut out: AlignedVec<T, Align> = AlignedVec::with_capacity(data.len());
+        // SAFETY: l2 checked the ISA. The new buffer has sufficient capacity
+        // and does not overlap the input. The provider initializes every slot.
+        unsafe {
+            Arch::wide_l2_write(
+                data,
+                &mut out.spare_capacity_mut()[..data.len()],
+                factor,
+                inv_root,
+            );
+            out.set_len(data.len());
+        }
+        SimdCow::Owned(out)
     }
 
     /// Scalar histogram over this cow's values.

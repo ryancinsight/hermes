@@ -275,7 +275,7 @@ fn verify_numa_locality_os(ptr: *const u8, size: usize, expected_node: u32) -> b
             }
             checked += chunk_len;
         }
-        return true;
+        true
     }
 
     #[cfg(all(target_os = "linux", not(feature = "libnuma")))]

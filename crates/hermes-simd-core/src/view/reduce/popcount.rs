@@ -41,6 +41,9 @@ where
     #[inline]
     #[must_use]
     pub fn reduce_popcount(&self) -> usize {
+        // The body below seeds and steps exactly four accumulators while
+        // striding by `LANE_COUNT * UNROLL_FACTOR`; pin the factor it assumes.
+        const { Arch::UNROLL_BOUND_CHECK };
         let data = self.as_slice();
         let len = data.len();
         let lane_count = Arch::LANE_COUNT;
@@ -174,6 +177,9 @@ where
         ORef: 'a,
         Op: crate::ops::ElementOp<T>,
     {
+        // The body below seeds and steps exactly four accumulators while
+        // striding by `LANE_COUNT * UNROLL_FACTOR`; pin the factor it assumes.
+        const { Arch::UNROLL_BOUND_CHECK };
         crate::view::check_lengths_equal(self.len(), other.len())?;
         let s = self.as_slice();
         let o = other.as_slice();

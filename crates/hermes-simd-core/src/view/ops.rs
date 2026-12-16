@@ -52,6 +52,9 @@ where
     where
         ORef: 'a,
     {
+        // The body below seeds and steps exactly four accumulators while
+        // striding by `LANE_COUNT * UNROLL_FACTOR`; pin the factor it assumes.
+        const { Arch::UNROLL_BOUND_CHECK };
         super::check_lengths_equal(self.len(), other.len())?;
 
         let len = self.len();
@@ -356,18 +359,22 @@ where
             // `tail` suffix; the leading mask selects no lane beyond it.
             unsafe {
                 let mask = Arch::leading_k_mask(tail);
+                // The generic op runs on every lane, so the inactive lanes are
+                // filled with `ONE`: a zero fill makes an integer `Div` form
+                // `0 / 0`, which panics. The masked store discards those lanes.
+                let padding = Arch::splat(T::ONE);
                 let value = op.apply::<Arch>(
                     Arch::masked_load_partial(
                         self.as_slice().as_ptr().add(simd_len),
                         tail,
                         mask,
-                        Arch::zero(),
+                        padding,
                     ),
                     Arch::masked_load_partial(
                         other.as_slice().as_ptr().add(simd_len),
                         tail,
                         mask,
-                        Arch::zero(),
+                        padding,
                     ),
                 );
                 Arch::masked_store_partial(out.as_mut_ptr().add(simd_len), tail, mask, value);

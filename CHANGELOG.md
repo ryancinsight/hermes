@@ -1,15 +1,60 @@
 # Changelog
 
-## 0.10.0 — Unreleased
+## 0.12.0 — Unreleased
 
 ### Breaking
 
-- [major] The four library crates now use published Eunomia 0.12.1 for
-  scalar types, kernel bounds, and re-exports. Consumers must advance
-  Hermes and Eunomia together to share the same Rust type identity.
-  The procedural macro crate remains on 0.9.0.
-- Align the internal hermes-simd-core, hermes-simd-intrinsics, and
-  hermes-simd-types requirements at 0.10.0. See [ADR 027](docs/adr/027-eunomia-012-provider.md).
+- [major] The four library crates require Eunomia `0.13.0` for scalar
+  types, kernel bounds and re-exports, and Mnemosyne Memory `0.11.0` on
+  the same Git source. Consumers advance Hermes and Eunomia together to
+  share one scalar type identity. The macro crate stays at `0.9.0`. See
+  [ADR 028](docs/adr/028-eunomia-013-provider.md).
+- [major] Integer lanes follow Eunomia 0.13 arithmetic on every backend.
+  `elementwise_div`, `Div` views and `SimdCow` division panic on an
+  `I8`, `I16` or `I32` zero divisor; they returned `0`. `abs`,
+  `abs_sum` and `abs_max` saturate signed `|MIN|` to `MAX`; they returned
+  `MIN` in release builds and panicked in debug builds.
+
+### Fixed
+
+- [patch] The generic `zip_into` and `transform_in_place` tails fill
+  inactive lanes with `ONE` instead of zero. Integer `Div` no longer
+  divides zero padding when every live divisor is nonzero; plain `i8`,
+  `i16` and `i32` slices already panicked there on 0.11 whenever the length
+  left a partial tail. The masked store discards those lanes, so other
+  operations are unchanged.
+- [patch] `hermes-simd-core`'s `libnuma` locality check returns its result
+  as the block value, so all-feature Clippy passes.
+
+### Migration from 0.11
+
+- Set the four runtime requirements to `0.12` and Eunomia to `0.13`
+  together. Use `NumericElement::checked_div` where a zero integer divisor
+  is possible.
+- Code that named `AbsoluteTolerance::ZERO` uses `ZERO_TOLERANCE`.
+  `Complex<T>` is a `NumericElement` only for real components.
+
+## 0.11.0 — 2026-12-12
+
+### Fixed
+
+- [patch] [#364](https://github.com/ryancinsight/hermes/issues/364) ·
+  `SimdCow` computes Euclidean length independently of the rounded square.
+  Zero vectors normalize to zeros. Finite directions survive overflow of
+  the stored length. Exact integer sums resolve ambiguous range boundaries.
+  Directly owned buffers check architecture support before L2 dispatch.
+
+### Migration from 0.10
+
+- [minor] Set the four runtime requirements to `0.11` together. The macro
+  crate stays at `0.9.0`. Consume the results of `norm_sq` and
+  `get_alloc_generation` to avoid new unused-result warnings.
+- Signed INT4 decoding now lives in the intrinsics crate. The facade
+  re-exports `unpack_int4` at the original paths. Existing callers can keep
+  their imports. Reserve two output elements per input byte.
+- The scaled reduction can change low bits and extreme values. Test the
+  returned length directly. A representable length can have an
+  unrepresentable square.
 
 ### Added
 
@@ -29,6 +74,17 @@
   iteration while preserving the order of floating-point additions.
   Real and complex dot kernels share a single-register reduction that
   uses the backend lane bound and initializes only the stored lanes.
+
+## 0.10.0 — 2026-11-19
+
+### Breaking
+
+- [major] The four library crates now use published Eunomia 0.12.1 for
+  scalar types, kernel bounds, and re-exports. Consumers must advance
+  Hermes and Eunomia together to share the same Rust type identity.
+  The procedural macro crate remains on 0.9.0.
+- Align the internal hermes-simd-core, hermes-simd-intrinsics, and
+  hermes-simd-types requirements at 0.10.0. See [ADR 027](docs/adr/027-eunomia-012-provider.md).
 
 ## Chrono advisory — Unreleased
 

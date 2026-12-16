@@ -12,6 +12,13 @@
 //! This module closes that hole without duplicating any detection logic: it
 //! reads the same probes the dispatcher uses, reports the resulting matrix, and
 //! asserts against an expectation supplied as configuration.
+//!
+//! The forward-error properties in `property_tests.rs` narrow the same
+//! blind spot from the other side: they run per explicit backend, so a
+//! backend a host *can* execute is bound-checked there even when runtime
+//! dispatch would have selected a different one. What neither covers is a
+//! backend the host cannot execute at all — that case stays visible only
+//! here, in this report and, when CI arms it, in the assertion below.
 
 use std::fmt::Write as _;
 

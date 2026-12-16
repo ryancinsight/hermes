@@ -413,4 +413,4 @@ runner reports it. Repair with `python3 scripts/lockfile.py --regenerate`.
 - Active sprint tactics: [`checklist.md`](checklist.md)
 - Version history: [`CHANGELOG.md`](CHANGELOG.md)
 
-Current version: **0.7.0** (pre-release; canonical trait surfaces defined, breaking changes documented per minor release).
+Runtime crates **0.11.0** · procedural macros **0.9.0**. See the [migration notes](CHANGELOG.md) before updating a 0.10 consumer.

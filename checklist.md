@@ -1,4 +1,24 @@
-# Checklist — active sprint
+# Checklist — 0.12.0 Eunomia 0.13 provider [minor]
+
+- [x] [minor] Require Eunomia `0.13.0` and Mnemosyne Memory `0.11.0`, and
+  advance the four library manifests and internal edges to 0.12.0
+  ([ADR 028](docs/adr/028-eunomia-013-provider.md)).
+- [x] [patch] Fill inactive generic tail lanes with `ONE` so integer
+  division never divides padding.
+- [ ] [minor] Regenerate the lock from crates.io after the providers
+  publish. Record exact-head CI, SemVer and four registry receipts.
+
+## 0.11.0 runtime release [minor]
+
+- [x] [patch] Reproduce the finite-limit failure on `0a31b244` and the
+  squared-range and normalization failures on `1c6b6269`. Exercise the
+  public methods on Scalar and native Apple silicon where available.
+- [x] [patch] Check the owned architecture before calling the L2 kernels.
+  Keep the borrowed view path and the allocation contract.
+- [ ] [minor] Record exact CI, SemVer, four registry receipts and an
+  external consumer in [PR #367](https://github.com/ryancinsight/hermes/pull/367).
+  Carry the remaining 0.10.x qualification items into the 0.11.x line.
+
 
 [Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
 

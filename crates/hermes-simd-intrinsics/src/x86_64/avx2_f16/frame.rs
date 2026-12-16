@@ -74,6 +74,24 @@ macro_rules! impl_plain_avx2_frame {
 impl_plain_avx2_frame!(i8, i16, i32, f32, f64, Bf16, I8, I16, I32, F32, F64, Bf8, Bf4, F8, F4,);
 
 impl BackendKernel<F16> for Avx2F16c {
+    #[inline]
+    unsafe fn wide_l2_write(
+        data: &[F16],
+        out: &mut [core::mem::MaybeUninit<F16>],
+        factor: f64,
+        inv_root: f64,
+    ) {
+        debug_assert_eq!(factor.to_bits(), 1.0_f64.to_bits());
+        // SAFETY: the private marker proves the conversion features.
+        unsafe { f16c::wide_l2_write(data, out, inv_root) };
+    }
+
+    #[inline]
+    unsafe fn wide_l2_sum(data: &[F16], factor: f64) -> f64 {
+        // SAFETY: the private dispatch marker carries the F16C feature proof.
+        unsafe { f16c::wide_l2_sum(data, factor) }
+    }
+
     type Vector = <Avx2 as BackendKernel<F16>>::Vector;
     type Mask = <Avx2 as BackendKernel<F16>>::Mask;
     type IndexVector = <Avx2 as BackendKernel<F16>>::IndexVector;

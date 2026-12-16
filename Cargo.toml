@@ -11,7 +11,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.10.0"
+version = "0.12.0"
 # Stays on edition 2021: edition 2024 makes `unsafe_op_in_unsafe_fn` warn-by-default,
 # and `cargo fix --edition` discharges it across the ~750 SIMD intrinsic `unsafe fn`s
 # by wrapping each body in a blanket `unsafe { .. }` — an unverifiable rubber-stamp that
@@ -138,9 +138,9 @@ criterion = { version = "0.5", default-features = false, features = ["cargo_benc
 rkyv = { version = "0.8", default-features = false, features = ["alloc", "bytecheck"] }
 horae-civil-time = { version = "0.1.0", git = "https://github.com/ryancinsight/horae" }
 # Canonical source identities; Cargo.lock selects reviewed cohort revisions.
-mnemosyne = { package = "mnemosyne-memory", git = "https://github.com/ryancinsight/Mnemosyne.git", version = "0.10.0", default-features = false }
+mnemosyne = { package = "mnemosyne-memory", git = "https://github.com/ryancinsight/Mnemosyne.git", version = "0.11.0", default-features = false }
 themis = { package = "themis-topology", git = "https://github.com/ryancinsight/themis", version = "0.11.6", default-features = false }
-eunomia = { version = "0.12.1", default-features = false }
+eunomia = { version = "0.13.0", default-features = false }
 tracing-core = { version = "0.1.36", default-features = false }
 
 # Integer overflow must trap during development and tests (numerical-discipline
