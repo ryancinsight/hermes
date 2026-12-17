@@ -2,17 +2,28 @@
 //! documented software fallback.
 //!
 //! AVX2 lacks native f16 vector *arithmetic*; x86 provides only the f16↔f32
-//! conversions (`vcvtph2ps`/`vcvtps2ph`, the F16C feature). Eunomia `F16`
-//! scalar arithmetic is definitionally "convert to f32 → operate → round back
-//! to f16" per operation, and F16C performs those exact IEEE round-to-nearest
-//! conversions in hardware — so the hot arithmetic methods (`add`/`sub`/`mul`/
-//! `fmadd`) execute convert→AVX-op→convert with results **identical** to the
-//! software path on all numeric values (NaN payload bits follow the hardware
-//! quieting convention, as with every native backend). Dispatched kernels probe
-//! F16C once at the operation boundary and enter a complete `avx2,fma,f16c`
-//! target-feature frame. Direct AVX2 F16 values retain a per-operation cached
-//! probe and software fallback, preserving safe execution on AVX2 hosts without
-//! F16C.
+//! conversions (`vcvtph2ps`/`vcvtps2ph`, the F16C feature). Binary16 add, sub,
+//! and mul round once, and a binary32 intermediate cannot change that rounding
+//! (`24 >= 2 * 11 + 2`), so those methods are convert→AVX-op→convert and match
+//! Eunomia on every numeric value. Fused multiply-add is not in that class:
+//! an f32 FMA followed by a narrowing conversion double-rounds. `fmadd`
+//! therefore keeps the f32 FMA and replaces a lane with `F16::scalar_fmadd`
+//! when the binary32 result is a binary16 midpoint or lies in the binary16
+//! subnormal band — the lanes where the two roundings can disagree.
+//! `fmadd(40, 60.625, 2^-14)` is 2426 on this path and on the software
+//! fallback. NaN payload bits follow the hardware quieting convention, as
+//! with every native backend. Dispatched kernels probe F16C once at the
+//! operation boundary and enter a complete `avx2,fma,f16c` target-feature
+//! frame. Direct AVX2 F16 values retain a per-operation cached probe and
+//! software fallback, preserving safe execution on AVX2 hosts without F16C.
+//!
+//! Reductions: `sum_reduce` is the halving tree — pair lane `i` with lane
+//! `i + 8`, then `i + 4`, then `i + 2`, then `i + 1`, every add a single
+//! binary16 rounding — and `masked_sum_reduce` is the same tree over the
+//! mask-zeroed vector. AVX2 has no binary16 arithmetic unit, so the tree is
+//! evaluated with Eunomia scalar adds; the partition is nevertheless this
+//! kernel's contract (it is *not* the sequential fold), matching the native
+//! F16 kernels' partition shape.
 //!
 //! Everything outside the arithmetic core (loads, masks, gather, compress) is
 //! conversion-free and remains the plain 16-lane array form.
@@ -76,19 +87,24 @@ fn f16c_fma_available() -> bool {
 
 /// F16C hardware-conversion inner kernels.
 ///
-/// Each converts the 16 f16 lanes to two 8-lane f32 registers (`vcvtph2ps`),
-/// applies the AVX op, and rounds back (`vcvtps2ph`, round-to-nearest-even —
-/// the same rounding `F16::from_f32` implements in software).
+/// Add, sub, and mul convert the 16 f16 lanes to two 8-lane f32 registers
+/// (`vcvtph2ps`), apply the AVX op, and round back (`vcvtps2ph`,
+/// round-to-nearest-even — the same rounding `F16::from_f32` implements).
+/// [`fmadd`] does that conversion and then restores a single
+/// binary16 rounding on the lanes where the narrowing would drop a residual.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 mod f16c {
-    use eunomia::F16;
+    use eunomia::{NumericElement, F16};
 
     #[cfg(target_arch = "x86")]
     use core::arch::x86::*;
     #[cfg(target_arch = "x86_64")]
     use core::arch::x86_64::{
-        __m128i, __m256, _mm256_add_ps, _mm256_cvtph_ps, _mm256_cvtps_ph, _mm256_fmadd_ps,
-        _mm256_mul_ps, _mm256_sub_ps, _mm_loadu_si128, _mm_storeu_si128, _MM_FROUND_TO_NEAREST_INT,
+        __m128, __m128i, __m256, _mm256_add_ps, _mm256_castps256_ps128, _mm256_cvtph_ps,
+        _mm256_cvtps_ph, _mm256_extractf128_ps, _mm256_fmadd_ps, _mm256_mul_ps, _mm256_sub_ps,
+        _mm_and_si128, _mm_castps_si128, _mm_castsi128_ps, _mm_cmpeq_epi32, _mm_cmpgt_epi32,
+        _mm_loadu_si128, _mm_movemask_ps, _mm_or_si128, _mm_set1_epi32, _mm_setzero_si128,
+        _mm_storeu_si128, _MM_FROUND_TO_NEAREST_INT,
     };
 
     // `vcvtps2ph` immediate: bits 1:0 = rounding (00 = nearest-even), bit 2 =
@@ -264,8 +280,21 @@ mod f16c {
         from_f32_halves(_mm256_mul_ps(al, bl), _mm256_mul_ps(ah, bh))
     }
 
-    /// Fused `a*b + c` in f32 (single rounding, like the software path's
-    /// `f32::mul_add`), then one rounding to f16.
+    /// One binary16 rounding of the exact `a·b + c`.
+    ///
+    /// The product of two binary16 values is exact in binary32 (an 11-bit by
+    /// 11-bit significand, and the exponent stays inside the binary32 normal
+    /// range). `_mm256_fmadd_ps` is therefore `RN_32(a·b+c)`. Narrowing that
+    /// with `vcvtps2ph` equals `RN_16(a·b+c)` except where `RN_32` landed on a
+    /// binary16 midpoint and the exact residual is nonzero: the conversion
+    /// then resolves the tie to even after discarding the residual. Every
+    /// binary16 midpoint in the normal range, including the overflow
+    /// thresholds ±65520, is a binary32 number whose low 13 significand bits
+    /// are `0x1000`. Subnormal binary16 ties are not in those 13 bits, so the
+    /// whole open subnormal band is repaired as well. Repaired lanes take
+    /// `F16::scalar_fmadd`, which rounds the exact fused sum once. NaN and
+    /// infinity stay on the hardware conversion so payloads keep the hardware
+    /// quieting convention.
     ///
     /// # Safety
     /// Caller must ensure `avx` + `f16c` + `fma` support.
@@ -275,8 +304,84 @@ mod f16c {
         let (al, ah) = to_f32_halves(&a);
         let (bl, bh) = to_f32_halves(&b);
         let (cl, ch) = to_f32_halves(&c);
-        from_f32_halves(_mm256_fmadd_ps(al, bl, cl), _mm256_fmadd_ps(ah, bh, ch))
+        let lo = _mm256_fmadd_ps(al, bl, cl);
+        let hi = _mm256_fmadd_ps(ah, bh, ch);
+        let mut out = from_f32_halves(lo, hi);
+        let lo_mask = fma_repair_mask(lo);
+        let hi_mask = fma_repair_mask(hi);
+        if lo_mask | hi_mask != 0 {
+            apply_fma_repair(&mut out, 0, lo_mask, &a, &b, &c);
+            apply_fma_repair(&mut out, 8, hi_mask, &a, &b, &c);
+        }
+        out
     }
+
+    /// Bit `i` is set when lane `i` of `v` must not be narrowed from binary32.
+    ///
+    /// # Safety
+    /// Caller must ensure `avx` support. The integer ops are in the AVX
+    /// baseline.
+    #[inline]
+    #[target_feature(enable = "avx")]
+    unsafe fn fma_repair_mask(v: __m256) -> u8 {
+        let lo = repair_mask128(_mm256_castps256_ps128(v));
+        let hi = repair_mask128(_mm256_extractf128_ps(v, 1));
+        lo | (hi << 4)
+    }
+
+    /// Four-lane form of [`fma_repair_mask`].
+    ///
+    /// # Safety
+    /// Caller must ensure `avx` support.
+    #[inline]
+    #[target_feature(enable = "avx")]
+    unsafe fn repair_mask128(v: __m128) -> u8 {
+        // Binary16's smallest normal is `2^-14`, whose binary32 encoding is
+        // `0x3880_0000`. A normal midpoint keeps 10 explicit bits and a tie
+        // bit, so the low 13 bits of the binary32 significand are `0x1000`.
+        let abs = _mm_and_si128(_mm_castps_si128(v), _mm_set1_epi32(0x7fff_ffff));
+        let low = _mm_and_si128(abs, _mm_set1_epi32(0x1fff));
+        let ties = _mm_cmpeq_epi32(low, _mm_set1_epi32(0x1000));
+        let positive = _mm_cmpgt_epi32(abs, _mm_setzero_si128());
+        let below_min_normal = _mm_cmpgt_epi32(_mm_set1_epi32(0x3880_0000), abs);
+        let subnormal_band = _mm_and_si128(positive, below_min_normal);
+        // Exponent field 255 is infinity or NaN (`abs >= 0x7f80_0000`).
+        let finite = _mm_cmpgt_epi32(_mm_set1_epi32(0x7f80_0000), abs);
+        let repair = _mm_and_si128(_mm_or_si128(ties, subnormal_band), finite);
+        _mm_movemask_ps(_mm_castsi128_ps(repair)) as u8
+    }
+
+    /// Replace the lanes selected by `mask` with a single binary16 rounding.
+    #[cold]
+    #[inline(never)]
+    fn apply_fma_repair(
+        out: &mut [F16; 16],
+        base: usize,
+        mask: u8,
+        a: &[F16; 16],
+        b: &[F16; 16],
+        c: &[F16; 16],
+    ) {
+        for i in 0..8 {
+            if (mask >> i) & 1 == 1 {
+                let lane = base + i;
+                out[lane] = a[lane].scalar_fmadd(b[lane], c[lane]);
+            }
+        }
+    }
+}
+
+/// The documented `sum_reduce` partition evaluated with scalar adds:
+/// the halving tree over 16 lanes (pair lane `i` with `i + 8`, then
+/// `i + 4`, then `i + 2`, then `i + 1`; every add is one binary16
+/// rounding). See the module doc's reduction note.
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[inline(always)]
+fn sum_tree(v: &[F16; 16]) -> F16 {
+    let t: [F16; 8] = core::array::from_fn(|i| v[i] + v[i + 8]);
+    let u: [F16; 4] = core::array::from_fn(|i| t[i] + t[i + 4]);
+    let w: [F16; 2] = core::array::from_fn(|i| u[i] + u[i + 2]);
+    w[0] + w[1]
 }
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -382,7 +487,7 @@ impl BackendKernel<F16> for Avx2 {
 
     #[inline(always)]
     unsafe fn sum_reduce(v: Self::Vector) -> F16 {
-        v.iter().copied().fold(F16::ZERO, |acc, x| acc + x)
+        sum_tree(&v)
     }
 
     #[inline(always)]
@@ -441,13 +546,8 @@ impl BackendKernel<F16> for Avx2 {
 
     #[inline(always)]
     unsafe fn masked_sum_reduce(v: Self::Vector, mask: Self::Mask) -> F16 {
-        let mut s = F16::ZERO;
-        for i in 0..16 {
-            if mask[i] {
-                s += v[i];
-            }
-        }
-        s
+        let kept: [F16; 16] = core::array::from_fn(|i| if mask[i] { v[i] } else { F16::ZERO });
+        sum_tree(&kept)
     }
 
     #[inline(always)]
@@ -569,17 +669,65 @@ mod tests {
         (bits_a.map(F16::from_bits), bits_b.map(F16::from_bits))
     }
 
-    /// The F16C hardware arithmetic must be bitwise-equal to Eunomia's
-    /// software convert→f32-op→round-back semantics on every finite pattern,
-    /// including subnormals, overflow to infinity, and ties. Skips (with a
-    /// notice) only on a host without F16C.
+    /// `fmadd` operands. Lanes 0–4 are the ties where an f32 FMA followed by
+    /// a narrowing conversion disagrees with one binary16 rounding, or the
+    /// exact tie next to that case. The remaining lanes keep `c = b`.
+    fn fmadd_operands() -> ([F16; 16], [F16; 16], [F16; 16]) {
+        let (mut a, mut b) = operands();
+        let mut c = b;
+        // 40 * 60.625 + 2^-14 = 2425 + 2^-14 → 2426. The f32 path returns 2424.
+        a[0] = F16::from_bits(0x5100);
+        b[0] = F16::from_bits(0x5394);
+        c[0] = F16::from_bits(0x0400);
+        // Same product, zero addend: the exact tie 2425 rounds to even (2424).
+        a[1] = F16::from_bits(0x5100);
+        b[1] = F16::from_bits(0x5394);
+        c[1] = F16::from_bits(0x0000);
+        // Negative image of lane 0.
+        a[2] = F16::from_bits(0xD100);
+        b[2] = F16::from_bits(0x5394);
+        c[2] = F16::from_bits(0x8400);
+        // Below-tie residual: single rounding is 0x3E01, the f32 path is 0x3E02.
+        a[3] = F16::from_bits(0x3E00);
+        b[3] = F16::from_bits(0x3C01);
+        c[3] = F16::from_bits(0x8001);
+        // Subnormal addend under a normal product.
+        a[4] = F16::from_bits(0x3C10);
+        b[4] = F16::from_bits(0x3C20);
+        c[4] = F16::from_bits(0x0001);
+        (a, b, c)
+    }
+
+    /// The F16C hardware arithmetic must be bitwise-equal to Eunomia's single
+    /// binary16 rounding on every finite pattern, including subnormals,
+    /// overflow to infinity, and the fused ties above. Skips the hardware
+    /// compare (with a notice) only on a host without F16C; the witness bits
+    /// are checked through the kernel either way, so the software fallback is
+    /// held to the same rounding.
     #[test]
     fn f16c_arithmetic_matches_software_bitwise() {
+        let (a, b) = operands();
+        let (fa, fb, fc) = fmadd_operands();
+        // SAFETY: `Avx2::fmadd` probes F16C and uses `scalar_fmadd` when the
+        // extension is absent. The operands are plain values.
+        let fma = unsafe { <Avx2 as BackendKernel<F16>>::fmadd(fa, fb, fc) };
+        assert_eq!(fma[0].to_bits(), 0x68BD, "fmadd(40, 60.625, 2^-14)");
+        assert_eq!(fma[1].to_bits(), 0x68BC, "exact tie rounds to even");
+        assert_eq!(fma[2].to_bits(), 0xE8BD, "negative witness");
+        assert_eq!(fma[3].to_bits(), 0x3E01, "below-tie residual");
+        assert_eq!(fma[4].to_bits(), 0x3C31, "subnormal addend");
+        let doubled = F16::from_f32(fa[0].to_f32().mul_add(fb[0].to_f32(), fc[0].to_f32()));
+        assert_eq!(
+            doubled.to_bits(),
+            0x68BC,
+            "fixture must show the double rounding"
+        );
+        assert_ne!(fma[0].to_bits(), doubled.to_bits());
+
         if !std::is_x86_feature_detected!("f16c") || !std::is_x86_feature_detected!("fma") {
-            eprintln!("skipping: host lacks f16c/fma");
+            eprintln!("skipping hardware compare: host lacks f16c/fma");
             return;
         }
-        let (a, b) = operands();
 
         // SAFETY: f16c/fma confirmed above; array operands are plain values.
         let (hw_add, hw_sub, hw_mul, hw_fma) = unsafe {
@@ -587,7 +735,7 @@ mod tests {
                 <Avx2 as BackendKernel<F16>>::add(a, b),
                 <Avx2 as BackendKernel<F16>>::sub(a, b),
                 <Avx2 as BackendKernel<F16>>::mul(a, b),
-                <Avx2 as BackendKernel<F16>>::fmadd(a, b, b),
+                <Avx2 as BackendKernel<F16>>::fmadd(fa, fb, fc),
             )
         };
 
@@ -595,11 +743,60 @@ mod tests {
             let sw_add = a[i] + b[i];
             let sw_sub = a[i] - b[i];
             let sw_mul = a[i] * b[i];
-            let sw_fma = F16::from_f32(a[i].to_f32().mul_add(b[i].to_f32(), b[i].to_f32()));
+            let sw_fma = fa[i].scalar_fmadd(fb[i], fc[i]);
             assert_eq!(hw_add[i].to_bits(), sw_add.to_bits(), "add lane {i}");
             assert_eq!(hw_sub[i].to_bits(), sw_sub.to_bits(), "sub lane {i}");
             assert_eq!(hw_mul[i].to_bits(), sw_mul.to_bits(), "mul lane {i}");
             assert_eq!(hw_fma[i].to_bits(), sw_fma.to_bits(), "fmadd lane {i}");
+        }
+
+        // The witness has to be repaired in whichever lane it occupies. A
+        // splat would hide an index that writes the repaired value into the
+        // wrong lane. `fmadd(1, 1, 0)` on the other lanes is exact.
+        for lane in 0..16 {
+            let mut va = [F16::from_bits(0x3C00); 16];
+            let mut vb = [F16::from_bits(0x3C00); 16];
+            let mut vc = [F16::from_bits(0x0000); 16];
+            va[lane] = F16::from_bits(0x5100);
+            vb[lane] = F16::from_bits(0x5394);
+            vc[lane] = F16::from_bits(0x0400);
+            // SAFETY: f16c/fma confirmed above.
+            let got = unsafe { <Avx2 as BackendKernel<F16>>::fmadd(va, vb, vc) };
+            assert_eq!(got[lane].to_bits(), 0x68BD, "witness lane {lane}");
+            for other in 0..16 {
+                if other != lane {
+                    assert_eq!(
+                        got[other].to_bits(),
+                        0x3C00,
+                        "lane {other} while repairing {lane}"
+                    );
+                }
+            }
+        }
+
+        // Cartesian product over a binade sample. The witness factors are in
+        // the set, and so are subnormals, signed zeros, and the overflow ends.
+        let samples: [u16; 12] = [
+            0x0000, 0x8000, 0x0001, 0x8001, 0x03FF, 0x0400, 0x8400, 0x3C00, 0x3C01, 0x5100, 0x5394,
+            0x7BFF,
+        ];
+        for &ab in &samples {
+            for &bb in &samples {
+                for &cb in &samples {
+                    let va = [F16::from_bits(ab); 16];
+                    let vb = [F16::from_bits(bb); 16];
+                    let vc = [F16::from_bits(cb); 16];
+                    // SAFETY: f16c/fma confirmed above.
+                    let got = unsafe { <Avx2 as BackendKernel<F16>>::fmadd(va, vb, vc) };
+                    let expect =
+                        F16::from_bits(ab).scalar_fmadd(F16::from_bits(bb), F16::from_bits(cb));
+                    assert_eq!(
+                        got[0].to_bits(),
+                        expect.to_bits(),
+                        "fmadd({ab:#06x}, {bb:#06x}, {cb:#06x})"
+                    );
+                }
+            }
         }
     }
 
@@ -618,5 +815,66 @@ mod tests {
         // SAFETY: f16c/fma confirmed above.
         let out = unsafe { <Avx2 as BackendKernel<F16>>::add(a, b) };
         assert!(out.iter().all(|x| x.is_nan()), "NaN must propagate");
+    }
+
+    fn sequential_fold(v: &[F16; 16]) -> F16 {
+        v.iter().copied().fold(F16::ZERO, |acc, x| acc + x)
+    }
+
+    /// `sum_reduce` follows the documented halving tree, not the
+    /// sequential fold it replaced. The fixture discriminates: the
+    /// tree cancels the ±4096 pair (lanes 0 and 8, paired at the first
+    /// level) before the ones are summed (result 14), while a
+    /// sequential fold absorbs seven ones into 4096 and the
+    /// cancellation then discards them (result 7). This test executes
+    /// on every host — the tree is the kernel's evaluation, with or
+    /// without F16C.
+    #[test]
+    fn sum_reduce_follows_the_documented_tree_partition() {
+        let mut v = [F16::from_f32(1.0); 16];
+        v[0] = F16::from_f32(4096.0);
+        v[8] = F16::from_f32(-4096.0);
+
+        assert_eq!(
+            sequential_fold(&v).to_bits(),
+            F16::from_f32(7.0).to_bits(),
+            "fixture must discriminate tree from sequential fold"
+        );
+        // SAFETY: array operand is a plain value.
+        let got = unsafe { <Avx2 as BackendKernel<F16>>::sum_reduce(v) };
+        assert_eq!(got.to_bits(), tree_expected(&v).to_bits());
+        assert_eq!(got.to_bits(), F16::from_f32(14.0).to_bits());
+
+        // A rounding-sensitive fixture: mixed magnitudes where the
+        // association changes which intermediate roundings occur.
+        let (w, _) = operands();
+        // SAFETY: array operand is a plain value.
+        let got = unsafe { <Avx2 as BackendKernel<F16>>::sum_reduce(w) };
+        assert_eq!(got.to_bits(), tree_expected(&w).to_bits());
+    }
+
+    /// `masked_sum_reduce` is the same tree over the mask-zeroed vector.
+    #[test]
+    fn masked_sum_reduce_follows_the_documented_tree_partition() {
+        let mut v = [F16::from_f32(1.0); 16];
+        v[0] = F16::from_f32(4096.0);
+        v[8] = F16::from_f32(-4096.0);
+        let mut mask = [true; 16];
+        mask[8] = false;
+
+        let kept: [F16; 16] = core::array::from_fn(|i| if mask[i] { v[i] } else { F16::ZERO });
+        // SAFETY: array operands are plain values.
+        let got = unsafe { <Avx2 as BackendKernel<F16>>::masked_sum_reduce(v, mask) };
+        assert_eq!(got.to_bits(), tree_expected(&kept).to_bits());
+    }
+
+    /// The partition in staged form, written directly from the module
+    /// doc: `w_i = u_i + u_{i+2}` over `u_i = t_i + t_{i+4}` over
+    /// `t_i = v_i + v_{i+8}`, summed as `w_0 + w_1`.
+    fn tree_expected(v: &[F16; 16]) -> F16 {
+        let t: [F16; 8] = core::array::from_fn(|i| v[i] + v[i + 8]);
+        let u: [F16; 4] = core::array::from_fn(|i| t[i] + t[i + 4]);
+        let w: [F16; 2] = core::array::from_fn(|i| u[i] + u[i + 2]);
+        w[0] + w[1]
     }
 }
