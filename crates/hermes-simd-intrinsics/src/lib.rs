@@ -126,7 +126,9 @@ macro_rules! impl_emulated_kernel {
 
             #[inline(always)]
             unsafe fn neg(a: Self::Vector) -> Self::Vector {
-                core::array::from_fn(|i| -a[i])
+                core::array::from_fn(|i| {
+                    hermes_simd_core::ops::UnaryOp::apply_scalar(hermes_simd_core::ops::Neg, a[i])
+                })
             }
 
             #[inline(always)]

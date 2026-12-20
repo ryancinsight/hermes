@@ -18,6 +18,7 @@
 use hermes_simd_core::{
     arch::SimdArch,
     kernel::{SimdArith, SimdLoadStore, SimdPermute, MAX_SIMD_LANES},
+    ops::{Neg, UnaryOp},
     scalar::Scalar,
     view::SimdError,
 };
@@ -55,20 +56,6 @@ where
     (re, im)
 }
 
-/// Exact negation for any [`Scalar`]: sign-bit flip for float-family types
-/// (IEEE negation — `ZERO - x` would lose the sign of `+0.0`), arithmetic
-/// negation for integer types (where the sign-bit flip is not negation).
-/// `T::NAN.is_nan()` is a per-monomorphization constant (integer `NAN` is 0),
-/// so the branch folds at compile time.
-#[inline]
-fn exact_neg<T: Scalar>(x: T) -> T {
-    if T::NAN.is_nan() {
-        x.bitxor(T::SIGN_MASK)
-    } else {
-        T::ZERO - x
-    }
-}
-
 /// Scalar-tail complex product mirroring [`complex_mul_vector`]'s evaluation
 /// shape exactly — the cross product rounds once, then one fused
 /// multiply-add with an exactly negated addend — so the tail is bit-identical
@@ -83,12 +70,12 @@ where
         // a * conj(b): (ar+i·ai)(br-i·bi) = (ar·br + ai·bi) + i·(ai·br - ar·bi)
         (
             ai.scalar_fmadd(bi, ar * br),
-            ai.scalar_fmadd(br, exact_neg(ar * bi)),
+            ai.scalar_fmadd(br, Neg.apply_scalar(ar * bi)),
         )
     } else {
         // a * b: (ar+i·ai)(br+i·bi) = (ar·br - ai·bi) + i·(ar·bi + ai·br)
         (
-            ar.scalar_fmadd(br, exact_neg(ai * bi)),
+            ar.scalar_fmadd(br, Neg.apply_scalar(ai * bi)),
             ar.scalar_fmadd(bi, ai * br),
         )
     }

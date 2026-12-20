@@ -561,3 +561,106 @@ fn test_popcount_vectorized() {
         }
     }
 }
+
+#[test]
+fn neg_is_bitwise_identical_in_scalar_vector_body_and_tail() {
+    for bits in [
+        0x0000_0000_u32,
+        0x8000_0000,
+        0x7fc0_0123,
+        0xffc0_0456,
+        0x7f80_0000,
+        0x0000_0001,
+    ] {
+        let data = [f32::from_bits(bits); 5];
+        let expected = [bits ^ 0x8000_0000; 5];
+
+        let mut out = [0.0; 5];
+        view(&data).map_unary(Neg, &mut out).unwrap();
+        assert_eq!(out.map(f32::to_bits), expected, "map_unary: {bits:#010x}");
+
+        let mut inplace = data;
+        view_mut(&mut inplace).map_unary_in_place(Neg);
+        assert_eq!(
+            inplace.map(f32::to_bits),
+            expected,
+            "in-place: {bits:#010x}"
+        );
+
+        let cow = Cow::<f32>::borrow_slice(&data).unwrap().map_cow(Neg);
+        assert!(cow.iter().all(|v| v.to_bits() == expected[0]));
+    }
+}
+
+fn check_neg_every_position<A, T, Bits>(value: T, expected: Bits, to_bits: impl Fn(T) -> Bits)
+where
+    A: hermes_simd_core::arch::SimdArch + hermes_simd_core::kernel::SimdKernel<T>,
+    T: hermes_simd_core::scalar::Scalar,
+    Bits: Copy + Eq + core::fmt::Debug,
+{
+    let mut values = vec![value; A::LANE_COUNT + 1];
+    let view = SimdView::<T, A, Unaligned, Unmasked, &mut [T]>::new_mut(&mut values).unwrap();
+    let mut output = vec![T::ZERO; A::LANE_COUNT + 1];
+    view.map_unary(Neg, &mut output).unwrap();
+    for (i, value) in output.into_iter().enumerate() {
+        assert_eq!(to_bits(value), expected, "lane {i}");
+    }
+}
+
+fn check_native_neg<A>()
+where
+    A: hermes_simd_core::arch::SimdArch
+        + hermes_simd_core::kernel::SimdKernel<f32>
+        + hermes_simd_core::kernel::SimdKernel<f64>,
+{
+    for bits in [0_u32, 0x8000_0000, 0x7f80_0123, 0xffc0_0456] {
+        check_neg_every_position::<A, _, _>(f32::from_bits(bits), bits ^ (1 << 31), f32::to_bits);
+    }
+    for bits in [0_u64, 1 << 63, 0x7ff0_0000_0000_0123, 0xfff8_0000_0000_0456] {
+        check_neg_every_position::<A, _, _>(f64::from_bits(bits), bits ^ (1 << 63), f64::to_bits);
+    }
+}
+
+#[test]
+fn neg_preserves_sign_and_payload_on_supported_native_backends() {
+    check_native_neg::<Scalar>();
+    check_native_neg::<hermes_simd::SveArch>();
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        if hermes_simd::TargetId::Avx2.is_supported() {
+            check_native_neg::<hermes_simd::Avx2>();
+        }
+        if hermes_simd::TargetId::Avx512.is_supported() {
+            check_native_neg::<hermes_simd::Avx512>();
+        }
+    }
+    #[cfg(target_arch = "aarch64")]
+    check_native_neg::<hermes_simd::Neon>();
+}
+
+#[test]
+fn neg_preserves_reduced_formats_and_integer_arithmetic() {
+    use eunomia::{Bf16, Bf4, Bf8, F16, F4, F8};
+
+    for bits in [0_u16, 0x8000, 0x7c05, 0xfe23] {
+        check_neg_every_position::<Scalar, _, _>(F16::from_bits(bits), bits ^ 0x8000, F16::to_bits);
+    }
+    for bits in [0_u16, 0x8000, 0x7f85, 0x7fc5, 0xff85] {
+        check_neg_every_position::<Scalar, _, _>(
+            Bf16::from_bits(bits),
+            bits ^ 0x8000,
+            Bf16::to_bits,
+        );
+    }
+    for bits in 0_u8..=255 {
+        check_neg_every_position::<Scalar, _, _>(Bf8(bits), bits ^ 0x80, |v| v.0);
+        check_neg_every_position::<Scalar, _, _>(F8(bits), bits ^ 0x80, |v| v.0);
+    }
+    for bits in 0_u8..=15 {
+        check_neg_every_position::<Scalar, _, _>(Bf4(bits), bits ^ 0x08, |v| v.0);
+        check_neg_every_position::<Scalar, _, _>(F4(bits), bits ^ 0x08, |v| v.0);
+    }
+    for value in [-127_i8, -5, 0, 5, 127] {
+        check_neg_every_position::<Scalar, _, _>(value, -value, core::convert::identity);
+    }
+}
