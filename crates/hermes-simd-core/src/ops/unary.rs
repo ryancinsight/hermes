@@ -117,7 +117,13 @@ impl<T: Scalar> UnaryOp<T> for Neg {
     }
     #[inline(always)]
     fn apply_scalar(self, a: T) -> T {
-        T::ZERO - a
+        // The NaN sentinel classifies the sealed scalar type, not the input.
+        // A sign-bit flip preserves signed zero and floating NaN payloads.
+        if T::NAN.is_nan() {
+            a.bitxor(T::SIGN_MASK)
+        } else {
+            T::ZERO - a
+        }
     }
 }
 
