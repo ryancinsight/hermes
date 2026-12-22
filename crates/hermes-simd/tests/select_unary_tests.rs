@@ -326,6 +326,75 @@ fn test_fma_cow_length_mismatch() {
     assert_simd_error(ca.fma_cow(&cb, &cc), SimdError::LengthMismatch);
 }
 
+// The exact product contains a low bit discarded by separate multiplication.
+// Test both sides of every full-vector boundary, not merely exact products.
+fn check_fma_positions<A, T, Bits>(a: T, c: T, expected: Bits, to_bits: impl Fn(T) -> Bits)
+where
+    A: hermes_simd_core::arch::SimdArch + hermes_simd_core::kernel::SimdKernel<T>,
+    T: hermes_simd_core::scalar::Scalar,
+    Bits: Copy + Eq + core::fmt::Debug,
+{
+    for len in [1, A::LANE_COUNT, A::LANE_COUNT + 1, 2 * A::LANE_COUNT + 1] {
+        let factors = vec![a; len];
+        let addends = vec![c; len];
+        let a = SimdCow::<T, A, Unaligned>::borrow_slice(&factors).unwrap();
+        let c = SimdCow::<T, A, Unaligned>::borrow_slice(&addends).unwrap();
+        let out = a.fma_cow(&a, &c).unwrap();
+        for (i, value) in out.iter().copied().enumerate() {
+            assert_eq!(to_bits(value), expected, "len {len}, index {i}");
+        }
+    }
+}
+
+fn check_native_fma<A>()
+where
+    A: hermes_simd_core::arch::SimdArch
+        + hermes_simd_core::kernel::SimdKernel<f32>
+        + hermes_simd_core::kernel::SimdKernel<f64>,
+{
+    let a = 1.0_f32 + 2.0_f32.powi(-12);
+    let c = -(1.0_f32 + 2.0_f32.powi(-11));
+    check_fma_positions::<A, _, _>(a, c, 2.0_f32.powi(-24).to_bits(), f32::to_bits);
+    let a = 1.0_f64 + 2.0_f64.powi(-27);
+    let c = -(1.0_f64 + 2.0_f64.powi(-26));
+    check_fma_positions::<A, _, _>(a, c, 2.0_f64.powi(-54).to_bits(), f64::to_bits);
+}
+
+#[test]
+fn fma_cow_rounds_once_on_supported_backends() {
+    check_native_fma::<Scalar>();
+    check_native_fma::<hermes_simd::SveArch>();
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        if hermes_simd::TargetId::Avx2.is_supported() {
+            check_native_fma::<hermes_simd::Avx2>();
+        }
+        if hermes_simd::TargetId::Avx512.is_supported() {
+            check_native_fma::<hermes_simd::Avx512>();
+        }
+    }
+    #[cfg(target_arch = "aarch64")]
+    check_native_fma::<hermes_simd::Neon>();
+}
+
+#[test]
+fn fma_cow_preserves_reduced_float_and_integer_semantics() {
+    use eunomia::{Bf16, F16};
+    check_fma_positions::<Scalar, _, _>(
+        F16::from_bits(0x3c20), // 1 + 2^-5
+        F16::from_bits(0xbc40), // -(1 + 2^-4)
+        0x1400,                 // 2^-10
+        F16::to_bits,
+    );
+    check_fma_positions::<Scalar, _, _>(
+        Bf16::from_bits(0x3f88), // 1 + 2^-4
+        Bf16::from_bits(0xbf90), // -(1 + 2^-3)
+        0x3b80,                  // 2^-8
+        Bf16::to_bits,
+    );
+    check_fma_positions::<Scalar, _, _>(5_i32, -7_i32, 18_i32, core::convert::identity);
+}
+
 // Non-perfect-square inputs (so an under-refined backend can't pass by luck) with
 // a relative bound derived from the recip_sqrt accuracy contract (see
 // kernel_property_tests): f32 rsqrt+Newton ≈ 2 ulp → 8·ε_f32; f64 sqrt+div ≈ 1 ulp

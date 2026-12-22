@@ -167,7 +167,7 @@ where
                 i += lane_count;
             }
             for i in simd_len..len {
-                let value = *ptr_a.add(i) * *ptr_b.add(i) + *ptr_c.add(i);
+                let value = (*ptr_a.add(i)).scalar_fmadd(*ptr_b.add(i), *ptr_c.add(i));
                 core::ptr::write(ptr_o.add(i), value);
             }
             out.set_len(len);

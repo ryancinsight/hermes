@@ -17,6 +17,10 @@
 
 ### Fixed
 
+- [patch] `SimdCow::fma_cow` uses the same fused scalar arithmetic in
+  partial-vector tails as in complete vectors; cancellation no longer depends
+  on element position or backend lane width (#381).
+
 - [patch] Binary16 `fmadd` is one rounding of the exact `a·b + c` on every
   backend. The AVX2 F16C path no longer narrows an f32 FMA: that returned
   2424 for `fmadd(40, 60.625, 2^-14)`, and the correctly rounded result is
