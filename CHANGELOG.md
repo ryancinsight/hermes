@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.12.1 — 2026-12-28
+
 ### Added
 
 - Reproducible dispatched f32 and f64 exp, ln, sin, cos, paired sin/cos and
@@ -12,9 +14,9 @@
 - [patch] Mnemosyne Memory `0.14.0`, Themis and Horae come from crates.io
   instead of Git, so the workspace is tested on the graph that its published
   crates select. Hermes 0.12.0 on crates.io still requires Mnemosyne `0.11`;
-  the next release of `hermes-simd-core` carries the new requirement (#405).
+  `hermes-simd-core` 0.12.1 carries the new requirement (#405).
 
-## 0.12.0 — Unreleased
+## 0.12.0 — 2026-12-14
 
 ### Breaking
 

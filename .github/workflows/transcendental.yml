@@ -2,6 +2,9 @@ name: Transcendental qualification
 on:
   pull_request:
     paths:
+      - Cargo.toml
+      - Cargo.lock
+      - crates/*/Cargo.toml
       - crates/hermes-simd/src/transcendental/**
       - crates/hermes-simd/examples/transcendental.rs
       - crates/hermes-simd/tests/transcendental.rs
