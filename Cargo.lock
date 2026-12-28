@@ -351,6 +351,7 @@ dependencies = [
  "hermes-simd-intrinsics",
  "hermes-simd-macros",
  "hermes-simd-types",
+ "libm",
  "mnemosyne-memory",
  "proptest",
  "rkyv",

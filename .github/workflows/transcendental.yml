@@ -1,0 +1,30 @@
+name: Transcendental qualification
+on:
+  pull_request:
+    paths:
+      - crates/hermes-simd/src/transcendental/**
+      - crates/hermes-simd/examples/transcendental.rs
+      - crates/hermes-simd/tests/transcendental.rs
+      - .github/workflows/transcendental.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@a5f673d0ba8626c3977bb416a1612774bc82181b
+      - run: rustc -Vv
+      - run: cargo test --locked --release -p hermes-simd --test transcendental -- --nocapture
+      - run: cargo run --locked --release -p hermes-simd --example transcendental
