@@ -49,3 +49,34 @@ Compiles on stable Rust; no nightly prerequisites.
 ## License
 
 MIT OR Apache-2.0
+
+## Reproducible transcendental functions
+
+Unmasked dispatched views of native f32 and f64 slices expose `ln_into`,
+`exp_into`, `sin_into`, `cos_into`, `sin_cos_into` and pairwise `pow_into`.
+Supply separate output slices of exactly the input length. A mismatch leaves
+all outputs untouched. Empty and unaligned slices are supported.
+
+```rust
+use hermes_simd::{dispatch_view, Unaligned};
+let angles = [0.0_f64, 0.5, 1.0];
+let mut sin = [0.0; 3];
+let mut cos = [0.0; 3];
+dispatch_view::<_, Unaligned>(&angles).unwrap()
+    .sin_cos_into(&mut sin, &mut cos).unwrap();
+```
+
+The per-backend contract is zero ULP versus libm 0.2.16 with default IEEE
+rounding and gradual underflow. Preserve signed zero and normalize NaN
+results to the positive quiet NaN. Unlike a reduction, the evaluation
+order never depends on vector length. The implementation uses Hermes
+registers for polynomial evaluation, quadrant selection, and blocks of
+equal square, reciprocal or positive square-root powers. General powers,
+large-angle reduction, exceptional lanes and tails use Eunomia scalar
+math. These paths preserve the scalar edge cases and rounding order.
+No heap storage is required.
+
+Run `cargo test --release --locked -p hermes-simd --test transcendental -- --nocapture`
+to see the executed targets. The matching example times 11 retained rounds
+after two warmups. SVE is a lane emulator. Its measurements do not establish
+native SVE performance.

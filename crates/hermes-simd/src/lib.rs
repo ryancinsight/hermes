@@ -222,6 +222,8 @@ pub mod tile_matmul;
 pub mod dispatch;
 /// Explicit runtime target tokens and forced dispatch helpers.
 pub mod target;
+/// Reproducible elementary functions for dispatched floating-point views.
+pub mod transcendental;
 
 pub use attacks::{bishop_attacks, queen_attacks, rook_attacks};
 pub use cpu::{has_avx512_bf16, has_fma3, AmxSupport, Avx512Support, FmaSupport};

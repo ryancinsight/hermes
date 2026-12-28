@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Reproducible dispatched f32 and f64 exp, ln, sin, cos, paired sin/cos and
+  power operations with caller-owned output and per-target libm checks (#412).
+
 ### Changed
 
 - [patch] Mnemosyne Memory `0.14.0`, Themis and Horae come from crates.io
