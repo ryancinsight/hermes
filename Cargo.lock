@@ -342,7 +342,7 @@ checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 
 [[package]]
 name = "hermes-simd"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "criterion",
  "eunomia",
@@ -363,7 +363,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-simd-benches"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "criterion",
  "eunomia",
@@ -376,7 +376,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-simd-core"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "eunomia",
  "hermes-simd-intrinsics",
@@ -387,14 +387,14 @@ dependencies = [
 
 [[package]]
 name = "hermes-simd-examples"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "hermes-simd",
 ]
 
 [[package]]
 name = "hermes-simd-intrinsics"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "eunomia",
  "hermes-simd-core",
@@ -412,7 +412,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-simd-types"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "hermes-simd-core",
  "hermes-simd-intrinsics",
