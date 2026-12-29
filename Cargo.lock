@@ -267,9 +267,9 @@ dependencies = [
 
 [[package]]
 name = "eunomia"
-version = "0.13.15"
+version = "0.13.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e389f0989e37f1de02f7f484c5a38982b06e81e234f4cc684149a6bfc2ba5aad"
+checksum = "66b927aee7e1ebe3a99fe9de2bce11520de8fe940a06a486f8f7331e01534608"
 dependencies = [
  "bytemuck",
  "libm",
@@ -342,7 +342,7 @@ checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 
 [[package]]
 name = "hermes-simd"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "criterion",
  "eunomia",
@@ -363,7 +363,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-simd-benches"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "criterion",
  "eunomia",
@@ -376,7 +376,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-simd-core"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "eunomia",
  "hermes-simd-intrinsics",
@@ -387,14 +387,14 @@ dependencies = [
 
 [[package]]
 name = "hermes-simd-examples"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "hermes-simd",
 ]
 
 [[package]]
 name = "hermes-simd-intrinsics"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "eunomia",
  "hermes-simd-core",
@@ -412,7 +412,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-simd-types"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "hermes-simd-core",
  "hermes-simd-intrinsics",
