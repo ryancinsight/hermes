@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## hermes-simd 0.13.1 — Unreleased
+
+### Added
+
+- Accumulate sparse segment products in coefficient-first order for f32 and
+  f64. Arity 1 through 3 uses the existing SIMD dispatch. Higher arities
+  use the same operation order in the scalar fallback (#420, #421).
+
 ## 0.12.1 — 2026-12-28
 
 ### Added
@@ -170,7 +178,7 @@
 
 All notable changes to the hermes-simd workspace. Format: [Keep a Changelog]; versioning: SemVer 2.0.0 (pre-1.0: minor releases may break, documented under **Breaking**).
 
-## [Unreleased]
+## Historical notes through 0.9.0
 
 ### Breaking — 0.9.0 provider cohort
 
