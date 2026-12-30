@@ -14,7 +14,7 @@ macro_rules! cases {
                 for n in [0, 1, 3, 7, 8, 15, 16, 17, 31, 32, 65] {
                     let mut actual = vec![0 as $t; n];
                     let mut reference = actual.clone();
-                    let rows: [Vec<$t>; N] = std::array::from_fn(|j| {
+                    let rows: [Vec<$t>; N] = core::array::from_fn(|j| {
                         (0..n)
                             .map(|i| {
                                 if i % 2 == 0 {
