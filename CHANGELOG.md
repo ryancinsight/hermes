@@ -2,7 +2,15 @@
 
 ## Unreleased
 
-## hermes-simd-core 0.13.3 and hermes-simd 0.13.2 — Unreleased
+## Core, Intrinsics, Types and facade 0.14.0 — Unreleased
+
+### Breaking
+
+- [major] ADR 029 replaces the Memory 0.16 dependency line. Update direct
+  requirements for all four Hermes packages to 0.14 together. Keep Macros
+  at 0.9. Align observers on mnemosyne-memory 0.17.1, regenerate the lock
+  and check that cargo tree shows one Memory source and version. The 0.13
+  and 0.14 lines do not share allocator hooks when providers differ.
 
 ### Changed
 

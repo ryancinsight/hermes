@@ -1,6 +1,6 @@
 # Backlog — hermes-simd
 
-- [major] Review [ADR 029](docs/adr/029-mnemosyne-provider-line.md) for the four-package 0.14.0 provider migration (#429, #405). Verify one Memory 0.17 identity and the packaged facade tracing requirements (#428) before closing release qualification.
+- [major] Implement accepted [ADR 029](docs/adr/029-mnemosyne-provider-line.md) for the four-package 0.14.0 provider migration (#429, #405). Verify one Memory 0.17 identity and the packaged facade tracing requirements (#428) before closing release qualification.
 - [patch] Coordinate [Atlas memory ownership](https://github.com/ryancinsight/atlas/issues/1050) with Leto, Apollo and Moirai.
 
 

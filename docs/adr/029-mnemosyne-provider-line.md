@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 ## Context
 
@@ -14,8 +14,9 @@ and allocator with distinct hook state even when public Rust signatures
 pass SemVer checks. The [release planner](https://github.com/ryancinsight/hermes/actions/runs/53123738875)
 rejected Core 0.13.3 before publication.
 
-## Proposed decision
+## Decision
 
+Require Mnemosyne Memory 0.17.1 or a later 0.17 patch.
 Move Core, Intrinsics, Types and the facade to 0.14.0 together. Require
 Core 0.14 from Intrinsics and Types, and Intrinsics 0.14 from Types.
 Require all three from the facade. Align the unpublished examples and

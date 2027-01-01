@@ -1,6 +1,6 @@
 [package]
 name = "hermes-simd"
-version = "0.13.2"
+version = "0.14.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -12,11 +12,11 @@ readme = "README.md"
 keywords = ["simd", "vectorization", "avx512", "neon", "performance"]
 
 [dependencies]
-hermes-simd-core = { path = "../hermes-simd-core", version = "0.13.3", default-features = false }
-hermes-simd-intrinsics = { path = "../hermes-simd-intrinsics", version = "0.13.0", default-features = false }
+hermes-simd-core = { path = "../hermes-simd-core", version = "0.14.0", default-features = false }
+hermes-simd-intrinsics = { path = "../hermes-simd-intrinsics", version = "0.14.0", default-features = false }
 eunomia = { workspace = true }
 hermes-simd-macros = { path = "../hermes-simd-macros", version = "0.9.0" }
-hermes-simd-types = { path = "../hermes-simd-types", version = "0.13.0", default-features = false }
+hermes-simd-types = { path = "../hermes-simd-types", version = "0.14.0", default-features = false }
 themis = { workspace = true }
 
 [target.'cfg(target_arch = "x86_64")'.dependencies]

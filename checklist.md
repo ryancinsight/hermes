@@ -1,9 +1,12 @@
-# Core 0.13.3 and facade 0.13.2 [patch]
+# Core, Intrinsics, Types and facade 0.14.0 [major]
+
+- [x] [major] Accept ADR 029 and align all requirements on the 0.14 line.
+- [ ] [major] Verify the four migration archives and tags against the landed revision.
 
 - [x] [patch] Inherit both tracing development dependencies in the versioned facade (#428).
 
 - [x] [patch] Reproduce missed packed-panel allocation events with a Memory 0.17 observer and a 0.16 allocator. Verify the same test sees matching allocation and free events with the shared provider.
-- [ ] [patch] Verify hosted gates after #425 lands. After release approval verify Core then facade archives and run the hook test in a fresh registry consumer.
+- [ ] [patch] Verify hosted gates and run the packed-panel hook test in a fresh registry consumer.
 
 # Core 0.13.2 [patch]
 
