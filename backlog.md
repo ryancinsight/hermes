@@ -1,5 +1,7 @@
 # Backlog — hermes-simd
 
+- [patch] Consolidate the facade tracing dependencies in its own 0.13.2 release (#426, #428).
+
 - [patch] Verify Core 0.13.2 tensor projections and admission on hosted targets (#385–387).
 - [arch] Seek design approval for validated owned tensor metadata across construction and resizing. Resolve equality and promotion semantics for padding and noncanonical layouts before changing the public representation (#386–387).
 

@@ -1,5 +1,7 @@
 # Core 0.13.2 [patch]
 
+- [x] [patch] Keep the published 0.13.1 facade manifest identical to main (#428).
+
 - [x] [patch] Validate shared and exclusive view bounds against 5,600 independently enumerated layouts and reject overflowing nonempty shapes (#386).
 - [x] [patch] Check row, column, diagonal, batch and SIMD projections including empty axes and trailing storage (#385, #387).
 - [ ] [patch] Verify hosted checks after the example migration lands, then check the published Core archive when authorized.
