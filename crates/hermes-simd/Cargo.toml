@@ -24,14 +24,14 @@ tracing-core = { workspace = true, features = ["std"], optional = true }
 
 [dev-dependencies]
 libm = "0.2.16"
-tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing.workspace = true
 rkyv.workspace = true
 proptest = "1.4"
 criterion.workspace = true
 fearless_simd = "0.7.0"
 mnemosyne = { workspace = true }
 tracing-core = { workspace = true, features = ["std"] }
-tracing-subscriber = { version = "0.3", features = ["fmt"] }
+tracing-subscriber.workspace = true
 
 [[bench]]
 name = "l2"

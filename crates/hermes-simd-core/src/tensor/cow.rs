@@ -5,7 +5,7 @@ use crate::vec::AlignedVec;
 
 use super::error::TensorError;
 use super::layout::{Layout, RowMajor};
-use super::strides::row_major_strides;
+use super::strides::{cardinality, row_major_strides, validate_count};
 use super::view::TensorView;
 
 // ---------------------------------------------------------------------------
@@ -70,7 +70,7 @@ where
     /// # Panics
     ///
     /// Panics if an owned variant contains shape or stride metadata that is
-    /// inconsistent with its validated construction invariant.
+    /// inconsistent with its storage.
     #[inline]
     #[must_use]
     pub fn as_view(&self) -> TensorView<'_, T, N, L, &'_ [T]> {
@@ -81,17 +81,22 @@ where
                 shape,
                 strides,
             } => TensorView::with_strides(data.as_slice(), *shape, *strides)
-                .expect("Owned variant stores pre-validated shape and strides"),
+                .expect("owned tensor exceeds its storage"),
         }
     }
 
     /// Returns the total logical element count.
+    ///
+    /// # Panics
+    /// Panics if public owned metadata describes more than `usize::MAX` elements.
     #[inline]
     #[must_use]
     pub fn len(&self) -> usize {
         match self {
             Self::Borrowed(view) => view.num_elements(),
-            Self::Owned { shape, .. } => shape.iter().product(),
+            Self::Owned { shape, .. } => {
+                cardinality(shape).expect("tensor cardinality exceeds usize")
+            }
         }
     }
 
@@ -99,7 +104,7 @@ where
     #[inline]
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.len() == 0
+        self.shape().contains(&0)
     }
 
     /// Returns logical shape.
@@ -167,26 +172,25 @@ where
     /// # Errors
     /// Returns [`TensorError::NotContiguous`] when the source is not
     /// contiguous, or [`TensorError::ShapeMismatch`] when the element counts
-    /// of the old and new shapes differ.
+    /// differ, overflow, or exceed the available storage.
     #[inline]
     pub fn reshape<const M: usize>(
         self,
         new_shape: [usize; M],
     ) -> Result<TensorCow<'a, T, M, RowMajor, Align>, TensorError> {
-        if !self.is_contiguous() {
-            return Err(TensorError::NotContiguous);
-        }
-        let old_count = self.len();
-        let new_count = new_shape.iter().product::<usize>();
-        if old_count != new_count {
-            return Err(TensorError::ShapeMismatch);
-        }
         match self {
-            Self::Borrowed(view) => {
-                let reshaped = view.reshape(new_shape)?;
-                Ok(TensorCow::Borrowed(reshaped))
-            }
-            Self::Owned { data, .. } => {
+            Self::Borrowed(view) => view.reshape(new_shape).map(TensorCow::Borrowed),
+            Self::Owned {
+                data,
+                shape,
+                strides,
+            } => {
+                if strides != row_major_strides(shape) {
+                    return Err(TensorError::NotContiguous);
+                }
+                if validate_count(&shape, data.as_slice().len())? != cardinality(&new_shape)? {
+                    return Err(TensorError::ShapeMismatch);
+                }
                 let strides = row_major_strides(new_shape);
                 Ok(TensorCow::Owned {
                     data,

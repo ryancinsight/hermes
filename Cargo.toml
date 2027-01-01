@@ -134,6 +134,8 @@ too_many_arguments = "allow"           # 9 (9 prod)
 manual_is_multiple_of = "allow"        # 24 (24 prod)
 
 [workspace.dependencies]
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3", features = ["fmt"] }
 criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support", "html_reports", "rayon"] }
 rkyv = { version = "0.8", default-features = false, features = ["alloc", "bytecheck"] }
 horae-civil-time = "0.1.0"

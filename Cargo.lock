@@ -369,12 +369,14 @@ dependencies = [
 
 [[package]]
 name = "hermes-simd-core"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "eunomia",
  "mnemosyne-memory",
  "rkyv",
  "themis-topology",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -382,6 +384,8 @@ name = "hermes-simd-examples"
 version = "0.13.0"
 dependencies = [
  "hermes-simd",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

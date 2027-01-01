@@ -11,6 +11,26 @@ use super::TensorView;
 use crate::tensor::error::TensorError;
 use crate::tensor::layout::{ColMajor, RowMajor};
 
+impl<T, L, Ref> TensorView<'_, T, 2, L, Ref> {
+    /// A slice can only represent consecutive elements. Exposing the bounding
+    /// interval of a strided row would let a mutable slice write other rows.
+    #[inline]
+    fn row_range(&self, i: usize) -> Result<core::ops::Range<usize>, TensorError> {
+        let [rows, cols] = self.shape;
+        if i >= rows {
+            return Err(TensorError::IndexOutOfBounds);
+        }
+        if cols == 0 {
+            return Ok(0..0);
+        }
+        if cols > 1 && self.strides[1] != 1 {
+            return Err(TensorError::NotContiguous);
+        }
+        let start = i * self.strides[0];
+        Ok(start..start + cols)
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 2-D specific methods — read-only
 // ---------------------------------------------------------------------------
@@ -19,20 +39,18 @@ impl<'a, 'b, T, L> TensorView<'a, T, 2, L, &'b [T]> {
     /// Return a zero-copy 1-D view of row `i`.
     ///
     /// # Errors
-    /// Returns [`TensorError::IndexOutOfBounds`] if `i >= shape[0]`.
+    /// Returns [`TensorError::IndexOutOfBounds`] for an invalid row, or
+    /// [`TensorError::NotContiguous`] if its elements are not adjacent.
     #[inline]
     pub fn row_view(
         &self,
         i: usize,
     ) -> Result<TensorView<'a, T, 1, RowMajor, &'b [T]>, TensorError> {
-        if i >= self.shape[0] {
-            return Err(TensorError::IndexOutOfBounds);
-        }
-        let row_start = i * self.strides[0];
-        let row_len = self.shape[1];
+        let range = self.row_range(i)?;
+        let row_len = range.len();
         // SAFETY: ptr lives for 'b (it was constructed from &'b [T])
         let full_slice: &'b [T] = unsafe { &*self.ptr };
-        let row_data = &full_slice[row_start..row_start + row_len];
+        let row_data = &full_slice[range];
         TensorView::new(row_data, [row_len])
     }
 
@@ -83,9 +101,9 @@ impl<'a, 'b, T, L> TensorView<'a, T, 2, L, &'b [T]> {
             return Err(TensorError::IndexOutOfBounds);
         }
         let nrows = self.shape[0];
-        let row_str = self.strides[0];
+        let [row_str, col_str] = self.strides;
         let slice = self.as_slice();
-        Ok((0..nrows).map(move |i| slice[j + i * row_str]))
+        Ok((0..nrows).map(move |i| slice[j * col_str + i * row_str]))
     }
 
     /// Iterate over main diagonal elements (min(rows, cols) elements).
@@ -97,9 +115,9 @@ impl<'a, 'b, T, L> TensorView<'a, T, 2, L, &'b [T]> {
         T: Copy,
     {
         let diag_len = self.shape[0].min(self.shape[1]);
-        let diag_str = self.strides[0] + self.strides[1];
+        let [row_str, col_str] = self.strides;
         let slice = self.as_slice();
-        (0..diag_len).map(move |i| slice[i * diag_str])
+        (0..diag_len).map(move |i| slice[i * row_str + i * col_str])
     }
 }
 
@@ -111,19 +129,17 @@ impl<'a, T, L> TensorView<'a, T, 2, L, &mut [T]> {
     /// Return a mutable 1-D view of row `i`.
     ///
     /// # Errors
-    /// Returns [`TensorError::IndexOutOfBounds`] if `i >= shape[0]`.
+    /// Returns [`TensorError::IndexOutOfBounds`] for an invalid row, or
+    /// [`TensorError::NotContiguous`] if its elements are not adjacent.
     #[inline]
     pub fn row_view_mut(
         &mut self,
         i: usize,
     ) -> Result<TensorView<'a, T, 1, RowMajor, &mut [T]>, TensorError> {
-        if i >= self.shape[0] {
-            return Err(TensorError::IndexOutOfBounds);
-        }
-        let row_start = i * self.strides[0];
-        let row_len = self.shape[1];
+        let range = self.row_range(i)?;
+        let row_len = range.len();
         let slice = unsafe { &mut *self.ptr };
-        let row_data = &mut slice[row_start..row_start + row_len];
+        let row_data = &mut slice[range];
         TensorView::new_mut(row_data, [row_len])
     }
 
@@ -136,9 +152,15 @@ impl<'a, T, L> TensorView<'a, T, 2, L, &mut [T]> {
         if !self.is_contiguous() {
             return Err(TensorError::NotContiguous);
         }
-        let ncols = self.shape[1];
-        let slice = unsafe { &mut *self.ptr };
-        Ok(slice.chunks_exact_mut(ncols))
+        let [rows, cols] = self.shape;
+        let mut remaining = &mut self.as_slice_mut()[..rows * cols];
+        // Each split transfers the disjoint prefix to the caller. The row
+        // counter also terminates for zero columns, where no bytes advance.
+        Ok((0..rows).map(move |_| {
+            let (row, rest) = core::mem::take(&mut remaining).split_at_mut(cols);
+            remaining = rest;
+            row
+        }))
     }
 }
 
@@ -166,7 +188,7 @@ impl<'a, T, L> TensorView<'a, T, 3, L, &'a [T]> {
         }
         let rows = self.shape[1];
         let cols = self.shape[2];
-        let start = b * rows * cols;
+        let start = b * (rows * cols);
         let full_slice: &[T] = self.as_slice();
         let slice = &full_slice[start..start + rows * cols];
         TensorView::<'_, T, 2, RowMajor, &'_ [T]>::new(slice, [rows, cols])
@@ -193,7 +215,7 @@ impl<'a, T, L> TensorView<'a, T, 3, L, &'a mut [T]> {
         }
         let rows = self.shape[1];
         let cols = self.shape[2];
-        let start = b * rows * cols;
+        let start = b * (rows * cols);
         let slice = unsafe { &mut *self.ptr };
         let sub_slice = &mut slice[start..start + rows * cols];
         TensorView::<'_, T, 2, RowMajor, &'_ mut [T]>::new_mut(sub_slice, [rows, cols])

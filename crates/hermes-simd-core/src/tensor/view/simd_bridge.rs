@@ -19,8 +19,8 @@ where
 {
     /// Promote this contiguous rank-1 view into a typed [`SimdView`].
     ///
-    /// Zero-copy: shares the same underlying slice. Returns `None` if the slice is empty
-    /// or if the alignment check fails for `Align`.
+    /// Shares exactly the logical prefix. Returns `None` if the view is empty,
+    /// if multiple elements are not adjacent, or if the backend or alignment is unavailable.
     ///
     /// # Example
     ///
@@ -34,11 +34,15 @@ where
         Arch: SimdArch + SimdKernel<T>,
         Align: Alignment,
     {
+        let [len] = self.shape;
+        if len == 0 || (len > 1 && self.strides[0] != 1) {
+            return None;
+        }
         // SAFETY: this impl is bound to `Ref = &'a [T]` (an immutable shared
         // borrow constructed for `'a`), so the `*mut [T]` was originally a
         // `&'a [T]`; reconstructing a `&'a [T]` from it is sound, and
         // `SimdView::new` reborrows it for the same `'a`.
         let slice: &'a [T] = unsafe { &*self.ptr };
-        SimdView::new(slice)
+        SimdView::new(&slice[..len])
     }
 }

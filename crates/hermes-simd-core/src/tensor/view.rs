@@ -15,7 +15,9 @@ use core::marker::PhantomData;
 
 use super::error::TensorError;
 use super::layout::{ColMajor, Layout, RowMajor};
-use super::strides::{compute_offset, row_major_strides};
+use super::strides::{
+    cardinality, compute_offset, row_major_strides, validate_count, validate_storage,
+};
 
 mod rank_ops;
 mod simd_bridge;
@@ -34,7 +36,7 @@ mod simd_bridge;
 /// - `Ref` — reference type-state (`&'a [T]` or `&'a mut [T]`).
 ///
 /// # Invariants
-/// - `strides[i] * shape[i]` must not overflow `usize`.
+/// - Empty domains have no reachable offset. Singleton axes never advance.
 /// - `data.len() >= ∑ (shape[i]-1) * strides[i] + 1` for any valid element access.
 /// - `new` and `with_strides` both verify `product(shape) <= data.len()`.
 pub struct TensorView<'a, T: 'a, const N: usize, Layout = RowMajor, Ref = &'a [T]> {
@@ -93,10 +95,7 @@ impl<'b, T, const N: usize> TensorView<'_, T, N, RowMajor, &'b [T]> {
     /// ```
     #[inline]
     pub fn new(data: &'b [T], shape: [usize; N]) -> Result<Self, TensorError> {
-        let elem_count = shape.iter().product::<usize>();
-        if elem_count > data.len() {
-            return Err(TensorError::ShapeMismatch);
-        }
+        validate_count(&shape, data.len())?;
         let strides = row_major_strides(shape);
         Ok(Self {
             ptr: core::ptr::from_ref(data).cast_mut(),
@@ -118,10 +117,7 @@ impl<'b, T, const N: usize> TensorView<'_, T, N, RowMajor, &'b mut [T]> {
     /// Returns [`TensorError::ShapeMismatch`] if `∏ shape > data.len()`.
     #[inline]
     pub fn new_mut(data: &'b mut [T], shape: [usize; N]) -> Result<Self, TensorError> {
-        let elem_count = shape.iter().product::<usize>();
-        if elem_count > data.len() {
-            return Err(TensorError::ShapeMismatch);
-        }
+        validate_count(&shape, data.len())?;
         let strides = row_major_strides(shape);
         Ok(Self {
             ptr: core::ptr::from_mut(data),
@@ -142,17 +138,15 @@ impl<'b, T, const N: usize, L: Layout> TensorView<'_, T, N, L, &'b [T]> {
     /// Allows column-major, blocked, or any custom layout.
     ///
     /// # Errors
-    /// Returns [`TensorError::ShapeMismatch`] if `∏ shape > data.len()`.
+    /// Returns [`TensorError::ShapeMismatch`] if the logical count exceeds
+    /// storage or any reachable offset overflows or falls outside it.
     #[inline]
     pub fn with_strides(
         data: &'b [T],
         shape: [usize; N],
         strides: [usize; N],
     ) -> Result<Self, TensorError> {
-        let elem_count = shape.iter().product::<usize>();
-        if elem_count > data.len() {
-            return Err(TensorError::ShapeMismatch);
-        }
+        validate_storage(&shape, &strides, data.len())?;
         Ok(Self {
             ptr: core::ptr::from_ref(data).cast_mut(),
             shape,
@@ -166,17 +160,15 @@ impl<'a, 'b, T, const N: usize, L: Layout> TensorView<'a, T, N, L, &'b mut [T]> 
     /// Create a mutable tensor view with explicit strides.
     ///
     /// # Errors
-    /// Returns [`TensorError::ShapeMismatch`] if `∏ shape > data.len()`.
+    /// Returns [`TensorError::ShapeMismatch`] if the logical count exceeds
+    /// storage or any reachable offset overflows or falls outside it.
     #[inline]
     pub fn with_strides_mut(
         data: &'b mut [T],
         shape: [usize; N],
         strides: [usize; N],
     ) -> Result<Self, TensorError> {
-        let elem_count = shape.iter().product::<usize>();
-        if elem_count > data.len() {
-            return Err(TensorError::ShapeMismatch);
-        }
+        validate_storage(&shape, &strides, data.len())?;
         Ok(Self {
             ptr: core::ptr::from_mut(data),
             shape,
@@ -211,10 +203,7 @@ impl<'b, T> TensorView<'_, T, 2, ColMajor, &'b [T]> {
     /// Returns [`TensorError::ShapeMismatch`] if `shape[0] * shape[1] > data.len()`.
     #[inline]
     pub fn new_col_major(data: &'b [T], shape: [usize; 2]) -> Result<Self, TensorError> {
-        let elem_count = shape[0] * shape[1];
-        if elem_count > data.len() {
-            return Err(TensorError::ShapeMismatch);
-        }
+        validate_count(&shape, data.len())?;
         // Fortran strides: strides[0] = 1 (column-stride), strides[1] = nrows (row-stride).
         let strides = [1, shape[0]];
         Ok(Self {
@@ -249,14 +238,20 @@ impl<'a, T, const N: usize, L, Ref> TensorView<'a, T, N, L, Ref> {
     #[inline]
     #[must_use]
     pub fn num_elements(&self) -> usize {
-        self.shape.iter().product()
+        // Admission proved every partial product fits for a nonempty view.
+        // A later zero axis can make a prefix product irrelevant.
+        if self.is_empty() {
+            0
+        } else {
+            self.shape.iter().product()
+        }
     }
 
     /// Returns `true` if the tensor is empty (one of its dimensions is 0).
     #[inline]
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.num_elements() == 0
+        self.shape.contains(&0)
     }
 
     /// Whether this view is contiguous in row-major order.
@@ -321,8 +316,8 @@ impl<'a, T, const N: usize, L, Ref> TensorView<'a, T, N, L, Ref> {
         if !self.is_contiguous() {
             return Err(TensorError::NotContiguous);
         }
-        let old_count: usize = self.shape.iter().product();
-        let new_count: usize = new_shape.iter().product();
+        let old_count = self.num_elements();
+        let new_count = cardinality(&new_shape)?;
         if old_count != new_count {
             return Err(TensorError::ShapeMismatch);
         }

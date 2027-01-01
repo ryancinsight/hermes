@@ -1,5 +1,8 @@
 # Backlog — hermes-simd
 
+- [patch] Verify Core 0.13.2 tensor projections and admission on hosted targets (#385–387).
+- [arch] Seek design approval for validated owned tensor metadata across construction and resizing. Resolve equality and promotion semantics for padding and noncanonical layouts before changing the public representation (#386–387).
+
 [Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
 
 - [patch] [#423](https://github.com/ryancinsight/hermes/issues/423) keeps scalar examples in Intrinsics and removes the reverse Core test dependency. Verify both published archives after release.
