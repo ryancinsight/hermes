@@ -1,5 +1,11 @@
 # hermes-simd
 
+Checked tensor views validate the element count and every reachable storage offset
+at construction. Column and diagonal iterators follow both strides. A row with
+multiple nonadjacent elements returns `TensorError::NotContiguous` from either
+row-view method. Use indexed access for those rows. Contiguous mutable row
+iteration and SIMD views leave any trailing storage outside the logical shape.
+
 A high-performance, zero-overhead Rust SIMD abstraction workspace covering dense, sparse, complex, and packed sub-byte data-parallel kernels — plus AVX-512 VNNI tile GEMM and SWAR chess bitboards.
 
 The workspace is designed for extreme runtime efficiency, using traits, ZST markers, const generics, and full compiler monomorphization to generate machine code identical to hand-optimized assembly. It compiles entirely on stable Rust with no unstable nightly compiler prerequisites.

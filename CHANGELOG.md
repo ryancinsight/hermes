@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## hermes-simd-core 0.13.2 — Unreleased
+
+### Fixed
+
+- Reject overflowing counts and unreachable storage in checked tensor views and invalid contiguous reshapes (#386).
+- Respect both strides for columns and diagonals. Reject nonadjacent row slices and preserve empty projections (#385).
+- Limit mutable row iteration and SIMD slices to the logical extent (#387).
+
 ## hermes-simd-core and hermes-simd-intrinsics 0.13.1 — Unreleased
 
 ### Fixed

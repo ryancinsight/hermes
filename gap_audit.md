@@ -1,5 +1,27 @@
 # Gap Audit - hermes-simd
 
+## Tensor storage and projections [patch]
+
+The Atlas version guard at 835f949c reproduced #428 against 72f3e6fa.
+The published facade manifest changed solely to inherit tracing development
+dependencies. Keep its 0.13.1 archive inputs intact for the Core-only
+release. Consolidate both entries with the 0.13.2 facade change in #426.
+
+Seven public regressions fail against c6c4d40 in an isolated build. The updated
+workspace passes 603 tests and all seven focused tests with overflow checks
+disabled. Use distinct Cargo targets for each revision. A reused target gave
+a false baseline pass.
+
+For nonempty shapes with unsigned strides, the componentwise final index
+maximizes the storage offset. Check this sum once at admission. Keep indexing
+allocation-free. A bounding slice for a gapped row would allow mutable writes
+to other rows, so both row methods reject that projection (#385). Iteration
+and SIMD access respect logical bounds while raw storage access remains explicit.
+
+Public TensorCow owned fields and vector mutation can still invalidate metadata.
+Reshape rechecks contiguous storage. A representation change and decisions on
+equality and promotion remain open under #386 and #387.
+
 ## Standalone scalar examples [patch]
 
 Core 0.13.0 passed 19 workspace doctests but failed eleven after packaging

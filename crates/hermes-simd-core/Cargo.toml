@@ -1,6 +1,6 @@
 [package]
 name = "hermes-simd-core"
-version = "0.13.1"
+version = "0.13.2"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -16,6 +16,10 @@ eunomia = { workspace = true, features = ["rkyv"] }
 rkyv.workspace = true
 mnemosyne = { workspace = true, optional = true }
 themis = { workspace = true }
+
+[dev-dependencies]
+tracing.workspace = true
+tracing-subscriber.workspace = true
 
 [features]
 default = ["std", "mnemosyne-memory"]
