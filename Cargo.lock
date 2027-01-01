@@ -335,7 +335,7 @@ checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 
 [[package]]
 name = "hermes-simd"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "criterion",
  "eunomia",
@@ -369,7 +369,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-simd-core"
-version = "0.13.2"
+version = "0.13.3"
 dependencies = [
  "eunomia",
  "mnemosyne-memory",
@@ -505,9 +505,9 @@ dependencies = [
 
 [[package]]
 name = "mnemosyne-arena"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2a79b1934803fc692233896a1c06b57f0cf35ced29143fb50f0ee7664a42f2ea"
+checksum = "7707efe5b693424c9d804871786a82362749ec5fc62c94d05fa54df7f5b063c0"
 dependencies = [
  "libc",
  "mnemosyne-backend",
@@ -517,9 +517,9 @@ dependencies = [
 
 [[package]]
 name = "mnemosyne-backend"
-version = "0.10.0"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d8547942c14c20a35f71efbf3560a3f21252f304a0cc1ed2a65687fa8f01195"
+checksum = "08cd95dbb883e90f05fc503b9a9a7e7d616bb4258591c8dce1fb18c6e0877294"
 dependencies = [
  "libc",
  "mnemosyne-memory-core",
@@ -533,9 +533,9 @@ checksum = "3a1b0aee13be41f79e4a97a2c6e2542923ab8a2017f916454e78fef6a41e49a0"
 
 [[package]]
 name = "mnemosyne-decay"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a3a6b7c10524ca9bb391d7b9ad486268e8e70a4fb74056f2042070d8596b492f"
+checksum = "201484fdb3bb89d9c3c53777aeeeb437a1d65cdf1cf96f037fb7427fb20baccd"
 dependencies = [
  "mnemosyne-arena",
  "mnemosyne-backend",
@@ -544,9 +544,9 @@ dependencies = [
 
 [[package]]
 name = "mnemosyne-local"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ae8269008afc87ebff6858de919c0f74bef099fc5e5321b802496e70c3519f3a"
+checksum = "1ccdfef380e133db2c08d386ebada6c4ef0eb77348a587fe7584103976fe8573"
 dependencies = [
  "melinoe",
  "mnemosyne-arena",
@@ -560,9 +560,9 @@ dependencies = [
 
 [[package]]
 name = "mnemosyne-memory"
-version = "0.16.0"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf5c3b0de77bf06f900b6250a5f6187b70605f055e9d7c1475b87fb4a92e76e8"
+checksum = "c8e316211baa27651d11546d2996b98e86642e5079063bdede77205c70f82e25"
 dependencies = [
  "mnemosyne-arena",
  "mnemosyne-backend",
@@ -574,9 +574,9 @@ dependencies = [
 
 [[package]]
 name = "mnemosyne-memory-core"
-version = "0.8.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d6fdf9c768d649937f6b4974fe1e53a1b67b690fee70f6c6f3db573d6b217e08"
+checksum = "d6b5962c90b0213a8f24727f59cac927c3366b6d0175904101a07656bb32dbcd"
 dependencies = [
  "aequitas",
  "libc",
@@ -586,9 +586,9 @@ dependencies = [
 
 [[package]]
 name = "mnemosyne-prof"
-version = "0.7.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e91d689b1a67253b60cab51169067c2c460c6ffc96dacfe96fb23d7b328d5c69"
+checksum = "82240ab44285dd6d787b72a859954ee6cb1640820a40d8fed098b1a0e15b5ec0"
 dependencies = [
  "backtrace",
  "mnemosyne-build-util",

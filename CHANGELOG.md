@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## hermes-simd-core 0.13.3 and hermes-simd 0.13.2 — Unreleased
+
+### Changed
+
+- [patch] The facade now inherits tracing and tracing-subscriber development requirements from the workspace (#428).
+
+### Fixed
+
+- [patch] Align default aligned storage and allocation hooks with Mnemosyne
+  Memory 0.17. The facade requires the updated Core even in existing locks.
+  Minimal consumers can still build without Mnemosyne
+  ([#405](https://github.com/ryancinsight/hermes/issues/405)).
+
 ## hermes-simd-core 0.13.2 — Unreleased
 
 ### Fixed

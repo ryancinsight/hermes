@@ -1,6 +1,6 @@
 [package]
 name = "hermes-simd"
-version = "0.13.1"
+version = "0.13.2"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -12,7 +12,7 @@ readme = "README.md"
 keywords = ["simd", "vectorization", "avx512", "neon", "performance"]
 
 [dependencies]
-hermes-simd-core = { path = "../hermes-simd-core", version = "0.13.0", default-features = false }
+hermes-simd-core = { path = "../hermes-simd-core", version = "0.13.3", default-features = false }
 hermes-simd-intrinsics = { path = "../hermes-simd-intrinsics", version = "0.13.0", default-features = false }
 eunomia = { workspace = true }
 hermes-simd-macros = { path = "../hermes-simd-macros", version = "0.9.0" }
@@ -24,14 +24,14 @@ tracing-core = { workspace = true, features = ["std"], optional = true }
 
 [dev-dependencies]
 libm = "0.2.16"
-tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing.workspace = true
 rkyv.workspace = true
 proptest = "1.4"
 criterion.workspace = true
 fearless_simd = "0.7.0"
 mnemosyne = { workspace = true }
 tracing-core = { workspace = true, features = ["std"] }
-tracing-subscriber = { version = "0.3", features = ["fmt"] }
+tracing-subscriber.workspace = true
 
 [[bench]]
 name = "l2"
