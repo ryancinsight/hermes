@@ -1,9 +1,13 @@
 # Core 0.13.3 and facade 0.13.2 [patch]
 
+- [x] [patch] Inherit both tracing development dependencies in the versioned facade (#428).
+
 - [x] [patch] Reproduce missed packed-panel allocation events with a Memory 0.17 observer and a 0.16 allocator. Verify the same test sees matching allocation and free events with the shared provider.
 - [ ] [patch] Verify hosted gates after #425 lands. After release approval verify Core then facade archives and run the hook test in a fresh registry consumer.
 
 # Core 0.13.2 [patch]
+
+- [x] [patch] Keep the published 0.13.1 facade manifest identical to main (#428).
 
 - [x] [patch] Validate shared and exclusive view bounds against 5,600 independently enumerated layouts and reject overflowing nonempty shapes (#386).
 - [x] [patch] Check row, column, diagonal, batch and SIMD projections including empty axes and trailing storage (#385, #387).

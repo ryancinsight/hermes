@@ -4,6 +4,10 @@
 
 ## hermes-simd-core 0.13.3 and hermes-simd 0.13.2 — Unreleased
 
+### Changed
+
+- [patch] The facade now inherits tracing and tracing-subscriber development requirements from the workspace (#428).
+
 ### Fixed
 
 - [patch] Align default aligned storage and allocation hooks with Mnemosyne

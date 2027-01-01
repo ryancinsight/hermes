@@ -13,6 +13,11 @@ remain in the [Atlas audit](https://github.com/ryancinsight/atlas/issues/1050).
 
 ## Tensor storage and projections [patch]
 
+The Atlas version guard at 835f949c reproduced #428 against 72f3e6fa.
+The published facade manifest changed solely to inherit tracing development
+dependencies. Keep its 0.13.1 archive inputs intact for the Core-only
+release. The 0.13.2 facade now inherits both entries in #426.
+
 Seven public regressions fail against c6c4d40 in an isolated build. The updated
 workspace passes 603 tests and all seven focused tests with overflow checks
 disabled. Use distinct Cargo targets for each revision. A reused target gave
