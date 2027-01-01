@@ -544,9 +544,9 @@ dependencies = [
 
 [[package]]
 name = "mnemosyne-local"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b43157ba3123c06decd27129e84b22b7d6f3faa1ba50ba8e7559acb2331bceda"
+checksum = "78fd1b74faf6095adccbf8822655c789fbcda2666306ac50c99b801b781a1937"
 dependencies = [
  "melinoe",
  "mnemosyne-arena",
