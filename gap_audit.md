@@ -1,5 +1,15 @@
 # Gap Audit - hermes-simd
 
+## [major] Provider compatibility line (#429)
+
+The release planner on 3e758f17 rejects Core 0.13.3 because its normal
+Memory requirement leaves the published 0.16 line. Publication stopped
+before any upload. The patch targets below remain unpublished.
+A Core and facade change alone fails local Cargo resolution. The pinned
+planner accepts the four-package rehearsal in [ADR 029](docs/adr/029-mnemosyne-provider-line.md).
+ADR 029 is accepted. The 0.14.0 cohort supersedes the two patch targets.
+Verify the four published archives, release tags and registry-only consumer.
+
 ## [patch] Mnemosyne allocation visibility
 
 At bf681f2, changing only the facade test dependency to Memory 0.17.0

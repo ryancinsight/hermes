@@ -37,3 +37,4 @@
 | [026](026-release-scope.md) | Hermes 1.0 Release Scope | Accepted |
 | [027](027-eunomia-012-provider.md) | Hermes adopts the published Eunomia 0.12 provider | Accepted |
 | [028](028-eunomia-013-provider.md) | Hermes adopts the Eunomia 0.13 provider | Accepted |
+| [029](029-mnemosyne-provider-line.md) | Keep Hermes on a single Mnemosyne 0.17 provider line | Accepted |

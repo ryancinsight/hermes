@@ -1,7 +1,7 @@
 # Backlog — hermes-simd
 
-- [patch] [#405](https://github.com/ryancinsight/hermes/issues/405) aligns Core and facade allocation hooks with Mnemosyne Memory 0.17. Verify registry consumers after Core and then the facade publish. Coordinate [Atlas memory ownership](https://github.com/ryancinsight/atlas/issues/1050) with Leto, Apollo and Moirai.
-- [patch] Verify the inherited tracing requirements in the packaged facade 0.13.2 (#428).
+- [major] Implement accepted [ADR 029](docs/adr/029-mnemosyne-provider-line.md) for the four-package 0.14.0 provider migration (#429, #405). Verify one Memory 0.17 identity and the packaged facade tracing requirements (#428) before closing release qualification.
+- [patch] Coordinate [Atlas memory ownership](https://github.com/ryancinsight/atlas/issues/1050) with Leto, Apollo and Moirai.
 
 
 - [patch] Verify Core 0.13.2 tensor projections and admission on hosted targets (#385–387).
