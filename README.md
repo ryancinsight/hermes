@@ -6,6 +6,10 @@ The workspace is designed for extreme runtime efficiency, using traits, ZST mark
 
 ## Workspace Structure
 
+[Scalar backend examples](crates/hermes-simd-intrinsics/src/scalar/examples)
+exercise Core traits in the crate that implements them. Run both sets with
+`cargo test --locked --doc -p hermes-simd-core -p hermes-simd-intrinsics`.
+
 The project is structured as a multi-crate workspace (dependencies flow strictly downward):
 
 - **Numeric vocabulary (external)**: the precision ladder (`Bf4`/`F4`/`Bf8`/`F8`/`F16`/`Bf16`/`F32`/`F64`/`I8`/`I16`/`I32`), packed 4-bit storage, and cast traits live in the [`eunomia`](https://github.com/ryancinsight/eunomia) crate — the Atlas numeric SSOT — and are re-exported through `hermes-simd`. (The former `hermes-numeric` member crate was migrated upstream.)

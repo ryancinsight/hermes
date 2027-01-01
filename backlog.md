@@ -2,6 +2,8 @@
 
 [Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
 
+- [patch] [#423](https://github.com/ryancinsight/hermes/issues/423) keeps scalar examples in Intrinsics and removes the reverse Core test dependency. Verify both published archives after release.
+
 
 <a id="hermes-stable-qualification"></a>
 ## HERMES-STABLE-QUALIFICATION — Qualify Hermes through v1.0.0 [patch] — todo

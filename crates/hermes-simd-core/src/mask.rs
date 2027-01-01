@@ -166,18 +166,7 @@ impl<const N: usize> BitMask<N> {
     /// Processor must support the target feature of `Arch`.
     ///
     /// # Example
-    /// ```rust
-    /// use hermes_simd_core::mask::BitMask;
-    /// use hermes_simd_core::kernel::SimdStorage;
-    /// use hermes_simd_intrinsics::Scalar;
-    ///
-    /// let bm = BitMask::<4>::leading_k(3);
-    /// // SAFETY: `Scalar` has no target-feature precondition.
-    /// let native: <Scalar as SimdStorage<f32>>::Mask =
-    ///     unsafe { bm.to_native_mask::<f32, Scalar>() };
-    ///
-    /// assert_eq!(native, [true, true, true, false]);
-    /// ```
+    /// [Leading lane mask on the scalar backend](https://docs.rs/hermes-simd-intrinsics/0.13.1/hermes_simd_intrinsics/scalar/index.html#leading-lane-mask).
     #[inline(always)]
     #[must_use]
     pub unsafe fn to_native_mask<T, Arch>(self) -> Arch::Mask

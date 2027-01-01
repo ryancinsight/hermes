@@ -24,15 +24,7 @@ where
     ///
     /// # Example
     ///
-    /// ```rust,ignore
-    /// use hermes_simd_core::tensor::TensorView;
-    /// use hermes_simd_intrinsics::Scalar;
-    /// use hermes_simd_core::align::Unaligned;
-    ///
-    /// let data = [1.0f32, 2.0, 3.0, 4.0];
-    /// let t = TensorView::<f32, 1>::new(&data, [4]).unwrap();
-    /// let view = t.into_simd_view::<Scalar, Unaligned>().unwrap();
-    /// ```
+    /// [Borrowed tensor storage on the scalar backend](https://docs.rs/hermes-simd-intrinsics/0.13.1/hermes_simd_intrinsics/scalar/index.html#borrowed-tensor-storage).
     #[inline]
     #[must_use]
     pub fn into_simd_view<Arch, Align>(

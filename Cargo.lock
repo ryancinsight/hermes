@@ -369,10 +369,9 @@ dependencies = [
 
 [[package]]
 name = "hermes-simd-core"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "eunomia",
- "hermes-simd-intrinsics",
  "mnemosyne-memory",
  "rkyv",
  "themis-topology",
@@ -387,7 +386,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-simd-intrinsics"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "eunomia",
  "hermes-simd-core",
