@@ -1,5 +1,10 @@
 # hermes-simd
 
+The default facade requires Core 0.13.3 or later in the 0.13 line. Core
+uses Mnemosyne Memory 0.17 for aligned storage. Applications that observe
+those allocations must share the same resolved Memory package, including
+its source. Hooks registered on another copy cannot see these allocations.
+
 Checked tensor views validate the element count and every reachable storage offset
 at construction. Column and diagonal iterators follow both strides. A row with
 multiple nonadjacent elements returns `TensorError::NotContiguous` from either

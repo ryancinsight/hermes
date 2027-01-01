@@ -1,5 +1,16 @@
 # Gap Audit - hermes-simd
 
+## [patch] Mnemosyne allocation visibility
+
+At bf681f2, changing only the facade test dependency to Memory 0.17.0
+leaves Core on 0.16.0. The packed GEMM panel test observes zero allocations
+and zero frees on its first call. Each Memory package owns its own hooks.
+With the workspace requirement updated and the facade requiring Core 0.13.3,
+the unchanged test observes one allocation and one free per call. Run
+`cargo nextest run --locked -p hermes-simd --test tiling_tests -E 'test(packed_gemm_allocates_its_panel_once_per_call)'`.
+This checks packed panels. Other buffers and application global allocators
+remain in the [Atlas audit](https://github.com/ryancinsight/atlas/issues/1050).
+
 ## Tensor storage and projections [patch]
 
 Seven public regressions fail against c6c4d40 in an isolated build. The updated
