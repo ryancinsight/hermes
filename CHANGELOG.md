@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## hermes-simd-core and hermes-simd-intrinsics 0.13.1 — Unreleased
+
+### Fixed
+
+- Move the scalar examples to Intrinsics so packaged Core doctests no longer
+  depend on a downstream implementation (#423). The tensor example now
+  checks shared slice storage and runs with the other eleven examples.
+
 ## hermes-simd 0.13.1 — Unreleased
 
 ### Added

@@ -20,21 +20,7 @@ use crate::view::SimdView;
 ///
 /// # Examples
 ///
-/// Query the length of a dense `SimdView` through the `ComputeView` facade:
-///
-/// ```rust
-/// use hermes_simd_core::compute::ComputeView;
-/// use hermes_simd_core::view::SimdView;
-/// use hermes_simd_intrinsics::Scalar;
-/// use hermes_simd_core::align::Unaligned;
-/// use hermes_simd_core::execution::Unmasked;
-///
-/// let data = [1.0_f32; 16];
-/// let view: SimdView<'_, f32, Scalar, Unaligned, Unmasked, &[f32]> =
-///     SimdView::new(&data).unwrap();
-/// assert_eq!(view.len(), 16);
-/// assert!(!view.is_empty());
-/// ```
+/// [Dense view length on the scalar backend](https://docs.rs/hermes-simd-intrinsics/0.13.1/hermes_simd_intrinsics/scalar/index.html#dense-view-length).
 pub trait ComputeView {
     /// Scalar element type of the view (e.g. `f32`, `f64`, `u64`).
     type Element;
@@ -127,20 +113,7 @@ use crate::scalar::Scalar;
 ///
 /// # Examples
 ///
-/// ```rust
-/// use hermes_simd_core::compute::{ComputeView, ComputeReduce};
-/// use hermes_simd_core::view::SimdView;
-/// use hermes_simd_core::ops::Sum;
-/// use hermes_simd_intrinsics::Scalar;
-/// use hermes_simd_core::align::Unaligned;
-/// use hermes_simd_core::execution::Unmasked;
-///
-/// let data = [1.0_f32; 8];
-/// let view: SimdView<'_, f32, Scalar, Unaligned, Unmasked, &[f32]> =
-///     SimdView::new(&data).unwrap();
-/// let total: f32 = view.compute_reduce(Sum);
-/// assert!((total - 8.0_f32).abs() < 1e-6);
-/// ```
+/// [Dense sum on the scalar backend](https://docs.rs/hermes-simd-intrinsics/0.13.1/hermes_simd_intrinsics/scalar/index.html#dense-sum).
 pub trait ComputeReduce: ComputeView
 where
     Self::Arch: SimdLoadStore<Self::Element>

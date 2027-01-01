@@ -97,18 +97,7 @@ where
 ///
 /// # Examples
 ///
-/// Use the always-available `Scalar` backend for cross-platform code paths:
-///
-/// ```rust
-/// use hermes_simd_intrinsics::Scalar;
-/// use hermes_simd_core::kernel::BackendKernel;
-///
-/// // SAFETY: `Scalar` requires no special ISA features.
-/// let splat4: <Scalar as BackendKernel<f32>>::Vector =
-///     unsafe { <Scalar as BackendKernel<f32>>::splat(1.0_f32) };
-/// let sum: f32 = unsafe { <Scalar as BackendKernel<f32>>::sum_reduce(splat4) };
-/// assert_eq!(sum, <Scalar as BackendKernel<f32>>::LANE_COUNT as f32);
-/// ```
+/// [Lane count on the scalar backend](https://docs.rs/hermes-simd-intrinsics/0.13.1/hermes_simd_intrinsics/scalar/index.html#lane-count).
 #[doc(hidden)]
 pub trait BackendKernel<T: crate::scalar::Scalar>:
     crate::private::Sealed + Send + Sync + Sized + 'static
@@ -201,19 +190,7 @@ pub trait BackendKernel<T: crate::scalar::Scalar>:
     ///
     /// # Examples
     ///
-    /// ```rust
-    /// use hermes_simd_intrinsics::Scalar;
-    /// use hermes_simd_core::kernel::BackendKernel;
-    ///
-    /// #[repr(align(64))]
-    /// struct AlignedBuf([f32; 4]);
-    ///
-    /// let buf = AlignedBuf([1.0, 2.0, 3.0, 4.0]);
-    /// // SAFETY: buf is 64-byte aligned and valid for LANE_COUNT reads.
-    /// let v = unsafe { <Scalar as BackendKernel<f32>>::load_aligned(buf.0.as_ptr()) };
-    /// let sum: f32 = unsafe { <Scalar as BackendKernel<f32>>::sum_reduce(v) };
-    /// assert_eq!(sum, 10.0_f32);
-    /// ```
+    /// [Aligned load on the scalar backend](https://docs.rs/hermes-simd-intrinsics/0.13.1/hermes_simd_intrinsics/scalar/index.html#aligned-load).
     unsafe fn load_aligned(ptr: *const T) -> Self::Vector;
 
     /// Load a vector from an unaligned pointer.
@@ -326,16 +303,7 @@ pub trait BackendKernel<T: crate::scalar::Scalar>:
     ///
     /// # Examples
     ///
-    /// ```rust
-    /// use hermes_simd_intrinsics::Scalar;
-    /// use hermes_simd_core::kernel::BackendKernel;
-    ///
-    /// let data = [1.0_f32, 2.0, 3.0, 4.0];
-    /// // SAFETY: Scalar requires no ISA feature; pointer is valid for LANE_COUNT reads.
-    /// let v = unsafe { <Scalar as BackendKernel<f32>>::load_unaligned(data.as_ptr()) };
-    /// let total: f32 = unsafe { <Scalar as BackendKernel<f32>>::sum_reduce(v) };
-    /// assert!((total - 10.0_f32).abs() < 1e-6);
-    /// ```
+    /// [Horizontal sum on the scalar backend](https://docs.rs/hermes-simd-intrinsics/0.13.1/hermes_simd_intrinsics/scalar/index.html#horizontal-sum).
     unsafe fn sum_reduce(v: Self::Vector) -> T;
 
     /// Sum squares in binary64 after scaling by a finite binary factor.
@@ -707,15 +675,7 @@ pub trait BackendKernel<T: crate::scalar::Scalar>:
     ///
     /// # Examples
     ///
-    /// ```rust
-    /// use hermes_simd_intrinsics::Scalar;
-    /// use hermes_simd_core::kernel::BackendKernel;
-    ///
-    /// // SAFETY: Scalar backend requires no ISA feature.
-    /// let v = unsafe { <Scalar as BackendKernel<f32>>::splat(42.0_f32) };
-    /// let sum: f32 = unsafe { <Scalar as BackendKernel<f32>>::sum_reduce(v) };
-    /// assert_eq!(sum, 42.0_f32 * <Scalar as BackendKernel<f32>>::LANE_COUNT as f32);
-    /// ```
+    /// [Broadcast on the scalar backend](https://docs.rs/hermes-simd-intrinsics/0.13.1/hermes_simd_intrinsics/scalar/index.html#broadcast).
     unsafe fn splat(val: T) -> Self::Vector;
 
     /// Elementwise division: `a / b`.

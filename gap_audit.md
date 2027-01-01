@@ -1,5 +1,21 @@
 # Gap Audit - hermes-simd
 
+## Standalone scalar examples [patch]
+
+Core 0.13.0 passed 19 workspace doctests but failed eleven after packaging
+because Cargo dropped its path-only Intrinsics development dependency.
+Adding a version still failed the same examples. Local and registry Core
+define different traits even when the versions match (#423).
+
+Keep the concrete examples with the scalar implementation. Intrinsics
+already consumes Core, so the same examples can use a single Core identity
+in both the workspace and the archive. Core retains links to the example
+sections. Intrinsics can use published Core 0.13.0 because the trait API
+is unchanged. Test each archive in its own target directory with
+`cargo test --locked --doc` and verify the generated section anchors.
+The rank-one example covers exact storage. Logical extents for padded
+or strided storage remain tracked by #387.
+
 ## L2 range qualification [minor]
 
 [PR #367](https://github.com/ryancinsight/hermes/pull/367) targets the four

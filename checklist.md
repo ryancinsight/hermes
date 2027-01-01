@@ -1,3 +1,9 @@
+# Core and Intrinsics 0.13.1 [patch]
+
+- [x] [patch] Reproduce eleven missing imports from packaged Core and verify the distinct trait identities with a versioned reverse dependency (#423).
+- [x] [patch] Transfer all twelve scalar examples to Intrinsics and execute the tensor storage assertion. Keep the Core trait surface unchanged.
+- [ ] [patch] Confirm hosted checks, publication receipts and both registry archive suites. Verify the documentation links once both versions are live.
+
 # Checklist — 0.12.0 Eunomia 0.13 provider [minor]
 
 - [x] [minor] Require Eunomia `0.13.0` and Mnemosyne Memory `0.11.0`, and
