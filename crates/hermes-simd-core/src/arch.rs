@@ -62,8 +62,8 @@ pub trait SimdArch: crate::private::SimdMarker {
     ///
     /// # Safety
     /// The caller must ensure the host supports this architecture's target
-    /// features (guaranteed by [`assert_arch_executable`] for any constructed
-    /// view or by runtime dispatch).
+    /// features (guaranteed by [`Self::is_runtime_supported`] checks on view
+    /// construction or by runtime dispatch).
     #[inline]
     #[must_use]
     unsafe fn popcount_bytes(data: &[u8]) -> usize {
