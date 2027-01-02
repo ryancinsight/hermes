@@ -156,6 +156,10 @@ pub(crate) unsafe fn popcount_bytes_avx2<const OP: u8>(a: &[u8], b: &[u8]) -> us
     let zero = _mm256_setzero_si256();
     let mut total = _mm256_setzero_si256();
 
+    #[expect(
+        clippy::cast_ptr_alignment,
+        reason = "_mm256_loadu_si256 accepts unaligned byte pointers"
+    )]
     let load_combine = |offset: usize| -> __m256i {
         // SAFETY: callers bound `offset + 32 <= len <= a.len()` (and `b.len()` for binary ops).
         let va = _mm256_loadu_si256(ap.add(offset).cast::<__m256i>());
@@ -203,6 +207,10 @@ pub(crate) unsafe fn popcount_bytes_avx2<const OP: u8>(a: &[u8], b: &[u8]) -> us
     }
 
     let mut lanes = [0u64; 4];
+    #[expect(
+        clippy::cast_ptr_alignment,
+        reason = "_mm256_storeu_si256 accepts unaligned destination pointers"
+    )]
     _mm256_storeu_si256(lanes.as_mut_ptr().cast::<__m256i>(), total);
     let mut sum = (lanes[0] + lanes[1] + lanes[2] + lanes[3]) as usize;
 
@@ -238,6 +246,10 @@ pub(crate) unsafe fn popcount_bytes_avx512_vpopcntdq<const OP: u8>(a: &[u8], b: 
     let mut total2 = _mm512_setzero_si512();
     let mut total3 = _mm512_setzero_si512();
 
+    #[expect(
+        clippy::cast_ptr_alignment,
+        reason = "_mm512_loadu_si512 accepts unaligned byte pointers"
+    )]
     let load_combine = |offset: usize| -> __m512i {
         // SAFETY: callers bound `offset + 64 <= len <= a.len()` (and `b.len()` for binary ops).
         let va = _mm512_loadu_si512(ap.add(offset).cast::<__m512i>());
@@ -270,6 +282,10 @@ pub(crate) unsafe fn popcount_bytes_avx512_vpopcntdq<const OP: u8>(a: &[u8], b: 
     }
 
     let mut lanes = [0u64; 8];
+    #[expect(
+        clippy::cast_ptr_alignment,
+        reason = "_mm512_storeu_si512 accepts unaligned destination pointers"
+    )]
     _mm512_storeu_si512(lanes.as_mut_ptr().cast::<__m512i>(), total);
     let mut sum = lanes.iter().copied().sum::<u64>() as usize;
 
