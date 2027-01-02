@@ -437,7 +437,11 @@ fn test_unpack_to_cow_f4_bf4_parity_even_and_odd() {
     for &len in &[0usize, 1, 2, 5, 8, 9] {
         let f4_slice = Packed4Slice::<F4>::new(&bytes, len).unwrap();
         let f4_expected: Vec<u32> = (0..len)
-            .map(|i| F4::unpack_single(f4_slice.get(i).unwrap()).to_f32().to_bits())
+            .map(|i| {
+                F4::unpack_single(f4_slice.get(i).unwrap())
+                    .to_f32()
+                    .to_bits()
+            })
             .collect();
         let f4_cow: SimdCow<'static, _, Scalar, Unaligned> =
             Packed4Cow::Borrowed(f4_slice).unpack_to_cow();

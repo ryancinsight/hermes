@@ -57,7 +57,7 @@ pub(crate) fn scalar_tail<const OP: u8>(a: &[u8], b: &[u8]) -> usize {
 pub(crate) unsafe fn popcount_bytes_neon<const OP: u8>(a: &[u8], b: &[u8]) -> usize {
     use core::arch::aarch64::{
         uint8x16_t, vaddlvq_u8, vaddq_u64, vaddq_u8, vandq_u8, vcntq_u8, vdupq_n_u16, vdupq_n_u64,
-        veorq_u8, vgetq_lane_u64, vld1q_u8, vorrq_u8, vpaddlq_u16, vpaddlq_u32, vpadalq_u8,
+        veorq_u8, vgetq_lane_u64, vld1q_u8, vorrq_u8, vpadalq_u8, vpaddlq_u16, vpaddlq_u32,
     };
 
     let len = if OP == OP_UNARY {

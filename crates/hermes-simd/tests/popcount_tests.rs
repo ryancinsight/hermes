@@ -11,9 +11,21 @@ use hermes_simd_intrinsics::Scalar;
 
 fn expected_i8_all(a: &[i8], b: &[i8]) -> (usize, usize, usize, usize) {
     let single = a.iter().map(|&x| x.count_ones() as usize).sum();
-    let and = a.iter().zip(b).map(|(&x, &y)| (x & y).count_ones() as usize).sum();
-    let or = a.iter().zip(b).map(|(&x, &y)| (x | y).count_ones() as usize).sum();
-    let xor = a.iter().zip(b).map(|(&x, &y)| (x ^ y).count_ones() as usize).sum();
+    let and = a
+        .iter()
+        .zip(b)
+        .map(|(&x, &y)| (x & y).count_ones() as usize)
+        .sum();
+    let or = a
+        .iter()
+        .zip(b)
+        .map(|(&x, &y)| (x | y).count_ones() as usize)
+        .sum();
+    let xor = a
+        .iter()
+        .zip(b)
+        .map(|(&x, &y)| (x ^ y).count_ones() as usize)
+        .sum();
     (single, and, or, xor)
 }
 
@@ -22,18 +34,33 @@ fn issue_404_witness_values_all_entry_points() {
     // i8 witnesses
     assert_eq!(reduce_popcount(&vec![1_i8; 200]), 200);
     assert_eq!(reduce_popcount(&vec![-1_i8; 16]), 128);
-    assert_eq!(reduce_popcount_xor(&vec![0x0F_i8; 40], &vec![0_i8; 40]).unwrap(), 160);
-    assert_eq!(reduce_popcount_and(&vec![0x0F_i8; 40], &vec![-1_i8; 40]).unwrap(), 160);
-    assert_eq!(reduce_popcount_or(&vec![0x0F_i8; 40], &vec![-0x10_i8; 40]).unwrap(), 320);
+    assert_eq!(
+        reduce_popcount_xor(&vec![0x0F_i8; 40], &vec![0_i8; 40]).unwrap(),
+        160
+    );
+    assert_eq!(
+        reduce_popcount_and(&vec![0x0F_i8; 40], &vec![-1_i8; 40]).unwrap(),
+        160
+    );
+    assert_eq!(
+        reduce_popcount_or(&vec![0x0F_i8; 40], &vec![-0x10_i8; 40]).unwrap(),
+        320
+    );
 
     // Eunomia I8 witnesses
     let i8_neg = vec![I8(-1); 64];
     let i8_200 = vec![I8(-1); 200];
     assert_eq!(reduce_popcount(&i8_neg), 512);
     assert_eq!(reduce_popcount(&i8_200), 1600);
-    assert_eq!(reduce_popcount_and(&i8_neg, &vec![I8(0x55); 64]).unwrap(), 256);
+    assert_eq!(
+        reduce_popcount_and(&i8_neg, &vec![I8(0x55); 64]).unwrap(),
+        256
+    );
     assert_eq!(reduce_popcount_or(&i8_neg, &vec![I8(0); 64]).unwrap(), 512);
-    assert_eq!(reduce_popcount_xor(&i8_neg, &vec![I8(0x55); 64]).unwrap(), 256);
+    assert_eq!(
+        reduce_popcount_xor(&i8_neg, &vec![I8(0x55); 64]).unwrap(),
+        256
+    );
 
     // i16 & Eunomia I16 witnesses
     assert_eq!(reduce_popcount(&vec![-1_i16; 1024]), 16_384);
@@ -51,18 +78,33 @@ fn issue_404_witness_values_all_entry_points() {
     let f16_8192 = vec![F16::from_bits(0x7BFF); 8192];
     assert_eq!(reduce_popcount(&f16_4096), 4096 * 14);
     assert_eq!(reduce_popcount(&f16_8192), 8192 * 14);
-    assert_eq!(reduce_popcount_xor(&f16_8192, &vec![F16::from_bits(0); 8192]).unwrap(), 8192 * 14);
-    assert_eq!(reduce_popcount_and(&f16_8192, &f16_8192).unwrap(), 8192 * 14);
-    assert_eq!(reduce_popcount_or(&f16_8192, &vec![F16::from_bits(0); 8192]).unwrap(), 8192 * 14);
+    assert_eq!(
+        reduce_popcount_xor(&f16_8192, &vec![F16::from_bits(0); 8192]).unwrap(),
+        8192 * 14
+    );
+    assert_eq!(
+        reduce_popcount_and(&f16_8192, &f16_8192).unwrap(),
+        8192 * 14
+    );
+    assert_eq!(
+        reduce_popcount_or(&f16_8192, &vec![F16::from_bits(0); 8192]).unwrap(),
+        8192 * 14
+    );
 
     // Bf16 witnesses (0x3F80 has 7 set bits)
     let bf16_101 = vec![Bf16::from_bits(0x3F80); 101];
     let bf16_1000 = vec![Bf16::from_bits(0x3F80); 1000];
     assert_eq!(reduce_popcount(&bf16_101), 707);
     assert_eq!(reduce_popcount(&bf16_1000), 7000);
-    assert_eq!(reduce_popcount_xor(&bf16_1000, &vec![Bf16::from_bits(0); 1000]).unwrap(), 7000);
+    assert_eq!(
+        reduce_popcount_xor(&bf16_1000, &vec![Bf16::from_bits(0); 1000]).unwrap(),
+        7000
+    );
     assert_eq!(reduce_popcount_and(&bf16_1000, &bf16_1000).unwrap(), 7000);
-    assert_eq!(reduce_popcount_or(&bf16_1000, &vec![Bf16::from_bits(0); 1000]).unwrap(), 7000);
+    assert_eq!(
+        reduce_popcount_or(&bf16_1000, &vec![Bf16::from_bits(0); 1000]).unwrap(),
+        7000
+    );
 }
 
 #[test]
@@ -72,21 +114,49 @@ fn issue_404_byte_boundary_tails_and_batch_flush() {
         897, 1025, 64_000, 64_065,
     ];
     for &len in &lengths {
-        let a: Vec<i8> = (0..len).map(|i| ((i.wrapping_mul(73).wrapping_add(19)) & 0xFF) as i8).collect();
-        let b: Vec<i8> = (0..len).map(|i| ((i.wrapping_mul(41).wrapping_add(7)) & 0xFF) as i8).collect();
+        let a: Vec<i8> = (0..len)
+            .map(|i| ((i.wrapping_mul(73).wrapping_add(19)) & 0xFF) as i8)
+            .collect();
+        let b: Vec<i8> = (0..len)
+            .map(|i| ((i.wrapping_mul(41).wrapping_add(7)) & 0xFF) as i8)
+            .collect();
         let (exp_s, exp_a, exp_o, exp_x) = expected_i8_all(&a, &b);
 
         assert_eq!(reduce_popcount(&a), exp_s, "dispatch single len={len}");
-        assert_eq!(reduce_popcount_and(&a, &b).unwrap(), exp_a, "dispatch and len={len}");
-        assert_eq!(reduce_popcount_or(&a, &b).unwrap(), exp_o, "dispatch or len={len}");
-        assert_eq!(reduce_popcount_xor(&a, &b).unwrap(), exp_x, "dispatch xor len={len}");
+        assert_eq!(
+            reduce_popcount_and(&a, &b).unwrap(),
+            exp_a,
+            "dispatch and len={len}"
+        );
+        assert_eq!(
+            reduce_popcount_or(&a, &b).unwrap(),
+            exp_o,
+            "dispatch or len={len}"
+        );
+        assert_eq!(
+            reduce_popcount_xor(&a, &b).unwrap(),
+            exp_x,
+            "dispatch xor len={len}"
+        );
 
         let va = SimdView::<i8, Scalar, Unaligned, Unmasked, &[i8]>::new(&a).unwrap();
         let vb = SimdView::<i8, Scalar, Unaligned, Unmasked, &[i8]>::new(&b).unwrap();
         assert_eq!(va.reduce_popcount(), exp_s, "scalar single len={len}");
-        assert_eq!(va.reduce_popcount_and(&vb).unwrap(), exp_a, "scalar and len={len}");
-        assert_eq!(va.reduce_popcount_or(&vb).unwrap(), exp_o, "scalar or len={len}");
-        assert_eq!(va.reduce_popcount_xor(&vb).unwrap(), exp_x, "scalar xor len={len}");
+        assert_eq!(
+            va.reduce_popcount_and(&vb).unwrap(),
+            exp_a,
+            "scalar and len={len}"
+        );
+        assert_eq!(
+            va.reduce_popcount_or(&vb).unwrap(),
+            exp_o,
+            "scalar or len={len}"
+        );
+        assert_eq!(
+            va.reduce_popcount_xor(&vb).unwrap(),
+            exp_x,
+            "scalar xor len={len}"
+        );
     }
 }
 
