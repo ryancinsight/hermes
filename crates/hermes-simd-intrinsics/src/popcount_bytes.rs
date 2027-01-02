@@ -213,7 +213,10 @@ pub(crate) unsafe fn popcount_bytes_avx2<const OP: u8>(a: &[u8], b: &[u8]) -> us
     sum
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(
+    target_arch = "x86_64",
+    any(feature = "std", target_feature = "avx512vpopcntdq")
+))]
 #[target_feature(enable = "avx512f,avx512vpopcntdq")]
 pub(crate) unsafe fn popcount_bytes_avx512_vpopcntdq<const OP: u8>(a: &[u8], b: &[u8]) -> usize {
     use core::arch::x86_64::{
@@ -285,6 +288,14 @@ pub(crate) unsafe fn popcount_bytes_avx512<const OP: u8>(a: &[u8], b: &[u8]) -> 
         // SAFETY: `avx512f` is active and `avx512vpopcntdq` was just confirmed at runtime.
         return popcount_bytes_avx512_vpopcntdq::<OP>(a, b);
     }
-    // SAFETY: every AVX-512F processor implements AVX2.
-    popcount_bytes_avx2::<OP>(a, b)
+    #[cfg(all(not(feature = "std"), target_feature = "avx512vpopcntdq"))]
+    {
+        // SAFETY: `avx512f` is active and `avx512vpopcntdq` is enabled at compile time.
+        return popcount_bytes_avx512_vpopcntdq::<OP>(a, b);
+    }
+    #[cfg(any(feature = "std", not(target_feature = "avx512vpopcntdq")))]
+    {
+        // SAFETY: every AVX-512F processor implements AVX2.
+        popcount_bytes_avx2::<OP>(a, b)
+    }
 }

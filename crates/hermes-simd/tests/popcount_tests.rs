@@ -32,40 +32,34 @@ fn expected_i8_all(a: &[i8], b: &[i8]) -> (usize, usize, usize, usize) {
 #[test]
 fn issue_404_witness_values_all_entry_points() {
     // i8 witnesses
-    assert_eq!(reduce_popcount(&vec![1_i8; 200]), 200);
-    assert_eq!(reduce_popcount(&vec![-1_i8; 16]), 128);
+    assert_eq!(reduce_popcount(&[1_i8; 200]), 200);
+    assert_eq!(reduce_popcount(&[-1_i8; 16]), 128);
     assert_eq!(
-        reduce_popcount_xor(&vec![0x0F_i8; 40], &vec![0_i8; 40]).unwrap(),
+        reduce_popcount_xor(&[0x0F_i8; 40], &[0_i8; 40]).unwrap(),
         160
     );
     assert_eq!(
-        reduce_popcount_and(&vec![0x0F_i8; 40], &vec![-1_i8; 40]).unwrap(),
+        reduce_popcount_and(&[0x0F_i8; 40], &[-1_i8; 40]).unwrap(),
         160
     );
     assert_eq!(
-        reduce_popcount_or(&vec![0x0F_i8; 40], &vec![-0x10_i8; 40]).unwrap(),
+        reduce_popcount_or(&[0x0F_i8; 40], &[-0x10_i8; 40]).unwrap(),
         320
     );
 
     // Eunomia I8 witnesses
-    let i8_neg = vec![I8(-1); 64];
-    let i8_200 = vec![I8(-1); 200];
+    let i8_neg = [I8(-1); 64];
+    let i8_200 = [I8(-1); 200];
     assert_eq!(reduce_popcount(&i8_neg), 512);
     assert_eq!(reduce_popcount(&i8_200), 1600);
-    assert_eq!(
-        reduce_popcount_and(&i8_neg, &vec![I8(0x55); 64]).unwrap(),
-        256
-    );
-    assert_eq!(reduce_popcount_or(&i8_neg, &vec![I8(0); 64]).unwrap(), 512);
-    assert_eq!(
-        reduce_popcount_xor(&i8_neg, &vec![I8(0x55); 64]).unwrap(),
-        256
-    );
+    assert_eq!(reduce_popcount_and(&i8_neg, &[I8(0x55); 64]).unwrap(), 256);
+    assert_eq!(reduce_popcount_or(&i8_neg, &[I8(0); 64]).unwrap(), 512);
+    assert_eq!(reduce_popcount_xor(&i8_neg, &[I8(0x55); 64]).unwrap(), 256);
 
     // i16 & Eunomia I16 witnesses
-    assert_eq!(reduce_popcount(&vec![-1_i16; 1024]), 16_384);
-    assert_eq!(reduce_popcount(&vec![-1_i16; 2048]), 32_768);
-    assert_eq!(reduce_popcount(&vec![-1_i16; 4096]), 65_536);
+    assert_eq!(reduce_popcount(&[-1_i16; 1024]), 16_384);
+    assert_eq!(reduce_popcount(&[-1_i16; 2048]), 32_768);
+    assert_eq!(reduce_popcount(&[-1_i16; 4096]), 65_536);
     let i16_4096 = vec![I16(-1); 4096];
     let i16_zero = vec![I16(0); 4096];
     assert_eq!(reduce_popcount(&i16_4096), 65_536);
@@ -76,10 +70,11 @@ fn issue_404_witness_values_all_entry_points() {
     // F16 witnesses (0x7BFF has 14 set bits)
     let f16_4096 = vec![F16::from_bits(0x7BFF); 4096];
     let f16_8192 = vec![F16::from_bits(0x7BFF); 8192];
+    let f16_zero_8192 = vec![F16::from_bits(0); 8192];
     assert_eq!(reduce_popcount(&f16_4096), 4096 * 14);
     assert_eq!(reduce_popcount(&f16_8192), 8192 * 14);
     assert_eq!(
-        reduce_popcount_xor(&f16_8192, &vec![F16::from_bits(0); 8192]).unwrap(),
+        reduce_popcount_xor(&f16_8192, &f16_zero_8192).unwrap(),
         8192 * 14
     );
     assert_eq!(
@@ -87,22 +82,23 @@ fn issue_404_witness_values_all_entry_points() {
         8192 * 14
     );
     assert_eq!(
-        reduce_popcount_or(&f16_8192, &vec![F16::from_bits(0); 8192]).unwrap(),
+        reduce_popcount_or(&f16_8192, &f16_zero_8192).unwrap(),
         8192 * 14
     );
 
     // Bf16 witnesses (0x3F80 has 7 set bits)
     let bf16_101 = vec![Bf16::from_bits(0x3F80); 101];
     let bf16_1000 = vec![Bf16::from_bits(0x3F80); 1000];
+    let bf16_zero_1000 = vec![Bf16::from_bits(0); 1000];
     assert_eq!(reduce_popcount(&bf16_101), 707);
     assert_eq!(reduce_popcount(&bf16_1000), 7000);
     assert_eq!(
-        reduce_popcount_xor(&bf16_1000, &vec![Bf16::from_bits(0); 1000]).unwrap(),
+        reduce_popcount_xor(&bf16_1000, &bf16_zero_1000).unwrap(),
         7000
     );
     assert_eq!(reduce_popcount_and(&bf16_1000, &bf16_1000).unwrap(), 7000);
     assert_eq!(
-        reduce_popcount_or(&bf16_1000, &vec![Bf16::from_bits(0); 1000]).unwrap(),
+        reduce_popcount_or(&bf16_1000, &bf16_zero_1000).unwrap(),
         7000
     );
 }
