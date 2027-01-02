@@ -388,3 +388,69 @@ fn test_simd_cow_rkyv_serialization() {
     let bytes_borrowed = rkyv::to_bytes::<rkyv::rancor::Error>(&borrowed_original).unwrap();
     assert_eq!(&bytes[..], &bytes_borrowed[..]);
 }
+
+#[test]
+fn test_unpack_to_cow_sound_with_noop_unpack_slice_packed() {
+    use eunomia::{Packable4, Packed4Cow, Packed4Slice};
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct Lazy(bool);
+
+    impl Packable4 for Lazy {
+        type Unpacked = bool;
+
+        fn pack_pair(low: Self, high: Self) -> u8 {
+            u8::from(low.0) | (u8::from(high.0) << 4)
+        }
+
+        fn unpack_pair(packed: u8) -> (Self, Self) {
+            (Lazy((packed & 0x0F) != 0), Lazy((packed >> 4) != 0))
+        }
+
+        fn unpack_slice_packed(_: &[u8], _: &mut [bool]) {
+            // Intentionally writes nothing: safe code must still never expose
+            // uninitialized `bool` elements or form `&mut [bool]` over uninit.
+        }
+
+        fn unpack_single(element: Self) -> bool {
+            element.0
+        }
+    }
+
+    let bytes: [u8; 9] = [0x10, 0x01, 0x11, 0x00, 0x10, 0x01, 0x11, 0x00, 0x01];
+    for &len in &[0usize, 1, 4, 5, 17] {
+        let slice = Packed4Slice::<Lazy>::new(&bytes, len).unwrap();
+        let expected: Vec<bool> = (0..len)
+            .map(|i| Lazy::unpack_single(slice.get(i).unwrap()))
+            .collect();
+        let cow = Packed4Cow::Borrowed(slice);
+        let out: SimdCow<'static, bool, Scalar, Unaligned> = cow.unpack_to_cow();
+        assert_eq!(&*out, expected.as_slice(), "len={len}");
+    }
+}
+
+#[test]
+fn test_unpack_to_cow_f4_bf4_parity_even_and_odd() {
+    use eunomia::{Bf4, Packable4, Packed4Cow, Packed4Slice, F4};
+
+    let bytes: [u8; 5] = [0x21, 0x43, 0x65, 0x87, 0x09];
+    for &len in &[0usize, 1, 2, 5, 8, 9] {
+        let f4_slice = Packed4Slice::<F4>::new(&bytes, len).unwrap();
+        let f4_expected: Vec<u32> = (0..len)
+            .map(|i| F4::unpack_single(f4_slice.get(i).unwrap()).to_f32().to_bits())
+            .collect();
+        let f4_cow: SimdCow<'static, _, Scalar, Unaligned> =
+            Packed4Cow::Borrowed(f4_slice).unpack_to_cow();
+        let f4_actual: Vec<u32> = f4_cow.iter().map(|v| v.to_f32().to_bits()).collect();
+        assert_eq!(f4_actual, f4_expected, "F4 len={len}");
+
+        let bf4_slice = Packed4Slice::<Bf4>::new(&bytes, len).unwrap();
+        let bf4_expected: Vec<u16> = (0..len)
+            .map(|i| Bf4::unpack_single(bf4_slice.get(i).unwrap()).0)
+            .collect();
+        let bf4_cow: SimdCow<'static, _, Scalar, Unaligned> =
+            Packed4Cow::Borrowed(bf4_slice).unpack_to_cow();
+        let bf4_actual: Vec<u16> = bf4_cow.iter().map(|v| v.0).collect();
+        assert_eq!(bf4_actual, bf4_expected, "Bf4 len={len}");
+    }
+}
