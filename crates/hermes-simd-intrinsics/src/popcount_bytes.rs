@@ -60,6 +60,11 @@ pub(crate) unsafe fn popcount_bytes_neon<const OP: u8>(a: &[u8], b: &[u8]) -> us
         veorq_u8, vgetq_lane_u64, vld1q_u8, vorrq_u8, vpadalq_u8, vpaddlq_u16, vpaddlq_u32,
     };
 
+    // 4 x 16 = 64 bytes per iteration. Each byte of `sum4` is at most 4 * 8 = 32,
+    // so `vpadalq_u8` adds at most 64 per `u16` lane per iteration. Flushing every
+    // 1000 iterations caps each `u16` lane at 64_000 <= u16::MAX (65_535).
+    const BATCH_ITERS: usize = 1000;
+
     let len = if OP == OP_UNARY {
         a.len()
     } else {
@@ -86,10 +91,6 @@ pub(crate) unsafe fn popcount_bytes_neon<const OP: u8>(a: &[u8], b: &[u8]) -> us
         }
     };
 
-    // 4 x 16 = 64 bytes per iteration. Each byte of `sum4` is at most 4 * 8 = 32,
-    // so `vpadalq_u8` adds at most 64 per `u16` lane per iteration. Flushing every
-    // 1000 iterations caps each `u16` lane at 64_000 <= u16::MAX (65_535).
-    const BATCH_ITERS: usize = 1000;
     while i + 64 <= len {
         let mut acc16 = vdupq_n_u16(0);
         let mut iters = 0usize;
@@ -131,6 +132,11 @@ pub(crate) unsafe fn popcount_bytes_avx2<const OP: u8>(a: &[u8], b: &[u8]) -> us
         _mm256_or_si256, _mm256_sad_epu8, _mm256_set1_epi8, _mm256_setr_epi8, _mm256_setzero_si256,
         _mm256_shuffle_epi8, _mm256_srli_epi16, _mm256_storeu_si256, _mm256_xor_si256,
     };
+
+    // 4 x 32 = 128 bytes per iteration. Each byte of `sum4` is at most 4 * 8 = 32,
+    // so 7 inner iterations cap each byte lane at 224 <= u8::MAX (255) before
+    // `vpsadbw` widens into the four `u64` lanes.
+    const BATCH_ITERS: usize = 7;
 
     let len = if OP == OP_UNARY {
         a.len()
@@ -174,10 +180,6 @@ pub(crate) unsafe fn popcount_bytes_avx2<const OP: u8>(a: &[u8], b: &[u8]) -> us
         )
     };
 
-    // 4 x 32 = 128 bytes per iteration. Each byte of `sum4` is at most 4 * 8 = 32,
-    // so 7 inner iterations cap each byte lane at 224 <= u8::MAX (255) before
-    // `vpsadbw` widens into the four `u64` lanes.
-    const BATCH_ITERS: usize = 7;
     while i + 128 <= len {
         let mut local = _mm256_setzero_si256();
         let mut iters = 0usize;

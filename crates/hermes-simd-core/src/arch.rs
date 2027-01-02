@@ -65,6 +65,7 @@ pub trait SimdArch: crate::private::SimdMarker {
     /// features (guaranteed by [`assert_arch_executable`] for any constructed
     /// view or by runtime dispatch).
     #[inline]
+    #[must_use]
     unsafe fn popcount_bytes(data: &[u8]) -> usize {
         popcount_bytes_scalar(data)
     }
@@ -75,6 +76,7 @@ pub trait SimdArch: crate::private::SimdMarker {
     /// # Safety
     /// Same as [`Self::popcount_bytes`].
     #[inline]
+    #[must_use]
     unsafe fn popcount_bytes_and(a: &[u8], b: &[u8]) -> usize {
         popcount_bytes_binop_scalar::<{ ByteOp::And as u8 }>(a, b)
     }
@@ -85,6 +87,7 @@ pub trait SimdArch: crate::private::SimdMarker {
     /// # Safety
     /// Same as [`Self::popcount_bytes`].
     #[inline]
+    #[must_use]
     unsafe fn popcount_bytes_or(a: &[u8], b: &[u8]) -> usize {
         popcount_bytes_binop_scalar::<{ ByteOp::Or as u8 }>(a, b)
     }
@@ -95,6 +98,7 @@ pub trait SimdArch: crate::private::SimdMarker {
     /// # Safety
     /// Same as [`Self::popcount_bytes`].
     #[inline]
+    #[must_use]
     unsafe fn popcount_bytes_xor(a: &[u8], b: &[u8]) -> usize {
         popcount_bytes_binop_scalar::<{ ByteOp::Xor as u8 }>(a, b)
     }
