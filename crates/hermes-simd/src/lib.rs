@@ -423,22 +423,26 @@ impl<'a, T: Packable4> Packed4CowExt<'a, T> for Packed4Cow<'a, T> {
         Arch: SimdArch,
         Align: Alignment,
     {
-        let len = self.len();
+        let view = self.as_view();
+        let len = view.len();
+        let packed = view.as_packed_slice();
+        let pairs = len / 2;
         let mut dest = AlignedVec::with_capacity(len);
+        let spare = dest.spare_capacity_mut();
+        for (i, &byte) in packed[..pairs].iter().enumerate() {
+            let (low, high) = T::unpack_pair(byte);
+            spare[2 * i].write(T::unpack_single(low));
+            spare[2 * i + 1].write(T::unpack_single(high));
+        }
+        if !len.is_multiple_of(2) {
+            let (low, _) = T::unpack_pair(packed[pairs]);
+            spare[len - 1].write(T::unpack_single(low));
+        }
+        // SAFETY: the loop initialized slots `0..2*pairs`, and when `len` is
+        // odd the branch above initialized slot `len - 1`, so all `len` slots
+        // are initialized. No `&mut [T::Unpacked]` ever spans uninit memory.
         unsafe {
             dest.set_len(len);
-        }
-        let view = self.as_view();
-        let n = view.len().min(dest.len());
-        let even_len = (n / 2) * 2;
-        T::unpack_slice_packed(
-            &view.as_packed_slice()[..even_len / 2],
-            &mut dest[..even_len],
-        );
-        if n % 2 != 0 {
-            if let Some(b) = view.get(n - 1) {
-                dest[n - 1] = T::unpack_single(b);
-            }
         }
         SimdCow::Owned(dest)
     }

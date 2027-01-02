@@ -61,6 +61,57 @@ impl SimdArch for SveArch {
         // SVE instructions; native hardware capability is exposed separately.
         true
     }
+
+    #[inline]
+    unsafe fn popcount_bytes(data: &[u8]) -> usize {
+        #[cfg(target_arch = "aarch64")]
+        {
+            crate::popcount_bytes::popcount_bytes_neon::<{ crate::popcount_bytes::OP_UNARY }>(
+                data,
+                &[],
+            )
+        }
+        #[cfg(not(target_arch = "aarch64"))]
+        {
+            crate::popcount_bytes::scalar_tail::<{ crate::popcount_bytes::OP_UNARY }>(data, &[])
+        }
+    }
+
+    #[inline]
+    unsafe fn popcount_bytes_and(a: &[u8], b: &[u8]) -> usize {
+        #[cfg(target_arch = "aarch64")]
+        {
+            crate::popcount_bytes::popcount_bytes_neon::<{ crate::popcount_bytes::OP_AND }>(a, b)
+        }
+        #[cfg(not(target_arch = "aarch64"))]
+        {
+            crate::popcount_bytes::scalar_tail::<{ crate::popcount_bytes::OP_AND }>(a, b)
+        }
+    }
+
+    #[inline]
+    unsafe fn popcount_bytes_or(a: &[u8], b: &[u8]) -> usize {
+        #[cfg(target_arch = "aarch64")]
+        {
+            crate::popcount_bytes::popcount_bytes_neon::<{ crate::popcount_bytes::OP_OR }>(a, b)
+        }
+        #[cfg(not(target_arch = "aarch64"))]
+        {
+            crate::popcount_bytes::scalar_tail::<{ crate::popcount_bytes::OP_OR }>(a, b)
+        }
+    }
+
+    #[inline]
+    unsafe fn popcount_bytes_xor(a: &[u8], b: &[u8]) -> usize {
+        #[cfg(target_arch = "aarch64")]
+        {
+            crate::popcount_bytes::popcount_bytes_neon::<{ crate::popcount_bytes::OP_XOR }>(a, b)
+        }
+        #[cfg(not(target_arch = "aarch64"))]
+        {
+            crate::popcount_bytes::scalar_tail::<{ crate::popcount_bytes::OP_XOR }>(a, b)
+        }
+    }
 }
 
 crate::impl_emulated_kernel!(SveArch, f32, 16, cfg(all()));

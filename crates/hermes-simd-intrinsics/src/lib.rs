@@ -267,6 +267,7 @@ macro_rules! impl_emulated_kernel {
 
 pub mod aarch64;
 pub mod bitboard;
+mod popcount_bytes;
 pub mod scalar;
 mod unpack;
 pub mod x86_64;
@@ -393,6 +394,54 @@ impl SimdArch for Avx2 {
             false
         }
     }
+
+    #[inline]
+    unsafe fn popcount_bytes(data: &[u8]) -> usize {
+        #[cfg(target_arch = "x86_64")]
+        {
+            popcount_bytes::popcount_bytes_avx2::<{ popcount_bytes::OP_UNARY }>(data, &[])
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            popcount_bytes::scalar_tail::<{ popcount_bytes::OP_UNARY }>(data, &[])
+        }
+    }
+
+    #[inline]
+    unsafe fn popcount_bytes_and(a: &[u8], b: &[u8]) -> usize {
+        #[cfg(target_arch = "x86_64")]
+        {
+            popcount_bytes::popcount_bytes_avx2::<{ popcount_bytes::OP_AND }>(a, b)
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            popcount_bytes::scalar_tail::<{ popcount_bytes::OP_AND }>(a, b)
+        }
+    }
+
+    #[inline]
+    unsafe fn popcount_bytes_or(a: &[u8], b: &[u8]) -> usize {
+        #[cfg(target_arch = "x86_64")]
+        {
+            popcount_bytes::popcount_bytes_avx2::<{ popcount_bytes::OP_OR }>(a, b)
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            popcount_bytes::scalar_tail::<{ popcount_bytes::OP_OR }>(a, b)
+        }
+    }
+
+    #[inline]
+    unsafe fn popcount_bytes_xor(a: &[u8], b: &[u8]) -> usize {
+        #[cfg(target_arch = "x86_64")]
+        {
+            popcount_bytes::popcount_bytes_avx2::<{ popcount_bytes::OP_XOR }>(a, b)
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            popcount_bytes::scalar_tail::<{ popcount_bytes::OP_XOR }>(a, b)
+        }
+    }
 }
 
 impl SimdArch for Avx512 {
@@ -414,6 +463,54 @@ impl SimdArch for Avx512 {
         #[cfg(not(target_arch = "x86_64"))]
         {
             false
+        }
+    }
+
+    #[inline]
+    unsafe fn popcount_bytes(data: &[u8]) -> usize {
+        #[cfg(target_arch = "x86_64")]
+        {
+            popcount_bytes::popcount_bytes_avx512::<{ popcount_bytes::OP_UNARY }>(data, &[])
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            popcount_bytes::scalar_tail::<{ popcount_bytes::OP_UNARY }>(data, &[])
+        }
+    }
+
+    #[inline]
+    unsafe fn popcount_bytes_and(a: &[u8], b: &[u8]) -> usize {
+        #[cfg(target_arch = "x86_64")]
+        {
+            popcount_bytes::popcount_bytes_avx512::<{ popcount_bytes::OP_AND }>(a, b)
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            popcount_bytes::scalar_tail::<{ popcount_bytes::OP_AND }>(a, b)
+        }
+    }
+
+    #[inline]
+    unsafe fn popcount_bytes_or(a: &[u8], b: &[u8]) -> usize {
+        #[cfg(target_arch = "x86_64")]
+        {
+            popcount_bytes::popcount_bytes_avx512::<{ popcount_bytes::OP_OR }>(a, b)
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            popcount_bytes::scalar_tail::<{ popcount_bytes::OP_OR }>(a, b)
+        }
+    }
+
+    #[inline]
+    unsafe fn popcount_bytes_xor(a: &[u8], b: &[u8]) -> usize {
+        #[cfg(target_arch = "x86_64")]
+        {
+            popcount_bytes::popcount_bytes_avx512::<{ popcount_bytes::OP_XOR }>(a, b)
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            popcount_bytes::scalar_tail::<{ popcount_bytes::OP_XOR }>(a, b)
         }
     }
 }
@@ -440,6 +537,26 @@ impl SimdArch for AvxVnni {
             false
         }
     }
+
+    #[inline]
+    unsafe fn popcount_bytes(data: &[u8]) -> usize {
+        <Avx2 as SimdArch>::popcount_bytes(data)
+    }
+
+    #[inline]
+    unsafe fn popcount_bytes_and(a: &[u8], b: &[u8]) -> usize {
+        <Avx2 as SimdArch>::popcount_bytes_and(a, b)
+    }
+
+    #[inline]
+    unsafe fn popcount_bytes_or(a: &[u8], b: &[u8]) -> usize {
+        <Avx2 as SimdArch>::popcount_bytes_or(a, b)
+    }
+
+    #[inline]
+    unsafe fn popcount_bytes_xor(a: &[u8], b: &[u8]) -> usize {
+        <Avx2 as SimdArch>::popcount_bytes_xor(a, b)
+    }
 }
 
 impl SimdArch for Neon {
@@ -452,6 +569,54 @@ impl SimdArch for Neon {
     #[inline]
     fn is_runtime_supported() -> bool {
         cfg!(target_arch = "aarch64")
+    }
+
+    #[inline]
+    unsafe fn popcount_bytes(data: &[u8]) -> usize {
+        #[cfg(target_arch = "aarch64")]
+        {
+            popcount_bytes::popcount_bytes_neon::<{ popcount_bytes::OP_UNARY }>(data, &[])
+        }
+        #[cfg(not(target_arch = "aarch64"))]
+        {
+            popcount_bytes::scalar_tail::<{ popcount_bytes::OP_UNARY }>(data, &[])
+        }
+    }
+
+    #[inline]
+    unsafe fn popcount_bytes_and(a: &[u8], b: &[u8]) -> usize {
+        #[cfg(target_arch = "aarch64")]
+        {
+            popcount_bytes::popcount_bytes_neon::<{ popcount_bytes::OP_AND }>(a, b)
+        }
+        #[cfg(not(target_arch = "aarch64"))]
+        {
+            popcount_bytes::scalar_tail::<{ popcount_bytes::OP_AND }>(a, b)
+        }
+    }
+
+    #[inline]
+    unsafe fn popcount_bytes_or(a: &[u8], b: &[u8]) -> usize {
+        #[cfg(target_arch = "aarch64")]
+        {
+            popcount_bytes::popcount_bytes_neon::<{ popcount_bytes::OP_OR }>(a, b)
+        }
+        #[cfg(not(target_arch = "aarch64"))]
+        {
+            popcount_bytes::scalar_tail::<{ popcount_bytes::OP_OR }>(a, b)
+        }
+    }
+
+    #[inline]
+    unsafe fn popcount_bytes_xor(a: &[u8], b: &[u8]) -> usize {
+        #[cfg(target_arch = "aarch64")]
+        {
+            popcount_bytes::popcount_bytes_neon::<{ popcount_bytes::OP_XOR }>(a, b)
+        }
+        #[cfg(not(target_arch = "aarch64"))]
+        {
+            popcount_bytes::scalar_tail::<{ popcount_bytes::OP_XOR }>(a, b)
+        }
     }
 }
 
